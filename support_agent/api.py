@@ -41,7 +41,7 @@ from typing import Any, Literal
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, Response
 from pydantic import BaseModel, Field
 
-from . import __version__, audit, escalations
+from . import __version__, accounts, audit, escalations
 from .config import (
     demo_open_approvals,
     demo_token,
@@ -243,6 +243,23 @@ def require_operator(request: Request, minimum: str = "approver") -> dict[str, s
     SUPPORT_AGENT_DEMO_OPEN_APPROVALS=false it is not served and this becomes a
     real private check.
     """
+    # A signed-in account wins over a shared token: it names a person.
+    bearer = (request.headers.get("Authorization") or "").strip()
+    if bearer.lower().startswith("bearer "):
+        session = accounts.read_session(bearer[7:].strip())
+        if session:
+            if not accounts.role_allows(session["role"], minimum):
+                raise HTTPException(
+                    status_code=403,
+                    detail={
+                        "code": "insufficient_role",
+                        "message": (
+                            f"{session['name']} is a {session['role']}; {minimum} or higher is needed here."
+                        ),
+                    },
+                )
+            return {"name": session["name"], "role": session["role"], "account": session["sub"]}
+
     token = (request.headers.get(OPERATOR_HEADER) or "").strip()
     registry = operators()
     if not token and demo_open_approvals():
@@ -277,6 +294,62 @@ def require_operator(request: Request, minimum: str = "approver") -> dict[str, s
             },
         )
     return {"name": entry.get("name", "operator"), "role": entry.get("role", "viewer")}
+
+
+class SessionIn(BaseModel):
+    email: str
+    password: str
+
+
+@app.post("/auth/login")
+def auth_login(payload: SessionIn) -> dict[str, Any]:
+    """Exchange an account's password for a signed session token.
+
+    Sessions are HMAC-signed and stateless, so they survive a restart and need
+    no session table. Removing the account invalidates every session it issued,
+    because the account is re-checked on each read.
+    """
+    if not accounts.accounts_enabled():
+        raise HTTPException(
+            status_code=503,
+            detail={
+                "code": "accounts_disabled",
+                "message": (
+                    "No accounts are configured on this deployment. Set SUPPORT_AGENT_ACCOUNTS "
+                    "to enable sign-in; approvals fall back to the shared operator token."
+                ),
+            },
+        )
+    token = accounts.login(payload.email, payload.password)
+    if not token:
+        # One message for both wrong email and wrong password.
+        raise HTTPException(
+            status_code=401,
+            detail={"code": "invalid_credentials", "message": "Email or password is not correct."},
+        )
+    session = accounts.read_session(token) or {}
+    return {
+        "token": token,
+        "name": session.get("name"),
+        "role": session.get("role"),
+        "expires_in": accounts.SESSION_TTL_SECONDS,
+    }
+
+
+@app.get("/auth/me")
+def auth_me(request: Request) -> dict[str, Any]:
+    bearer = (request.headers.get("Authorization") or "").strip()
+    if not bearer.lower().startswith("bearer "):
+        raise HTTPException(status_code=401, detail={"code": "session_required"})
+    session = accounts.read_session(bearer[7:].strip())
+    if not session:
+        raise HTTPException(status_code=401, detail={"code": "session_invalid"})
+    return {
+        "email": session["sub"],
+        "name": session["name"],
+        "role": session["role"],
+        "exp": session["exp"],
+    }
 
 
 @app.get("/health")
@@ -325,6 +398,7 @@ def config() -> dict[str, Any]:
         "operator_name": _demo_operator_name(),
         "operator_roles": sorted({entry.get("role", "viewer") for entry in operators().values()}),
         "demo_open_approvals": demo_open_approvals(),
+        "accounts_enabled": accounts.accounts_enabled(),
         "mutating_routes": [
             "POST /tickets",
             "POST /tickets/{thread_id}/approval",

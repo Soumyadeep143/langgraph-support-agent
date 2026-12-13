@@ -14,6 +14,8 @@ JSON. Every endpoint below was exercised against the production deployment.
 | Read a thread | `GET /tickets/{thread_id}` | `support_agent/service.py::state_summary` | `api.ticket()`, ticket page | 404 when the thread is unknown, rendered as a dedicated empty state | Skeleton, 404 state, error state with retry | PASS |
 | Decide | `POST /tickets/{thread_id}/approval` | `support_agent/api.py::decide` -> `SupportAgent.resume` | Approve / Reject in the gate panel | `decision` must be `approved` or `rejected` (422); 409 when nothing is pending | Buttons disable while in flight, error banner, toast on success, panel disappears on resolution | PASS |
 | Hand a stuck approval to a person | `POST /tickets/{thread_id}/escalate` | `support_agent/api.py::escalate` -> `escalations.record` + `audit.record` | "Hand this to a person" in the gate panel, shown once an approval passes its SLA | `X-Demo-Token` required; 404 when the thread is unknown, 409 when no approval is waiting | Toast on success, escalation banner on the ticket, overdue badge clears nothing because the decision is still owed | PASS |
+| Sign in | `POST /auth/login` | `support_agent/accounts.py::login` | Not yet in the console UI; callable from the API | 503 when no accounts are configured, 401 for a wrong email or password (same message for both) | Session token returned with name, role and lifetime | PASS |
+| Who am I | `GET /auth/me` | `support_agent/accounts.py::read_session` | n/a | 401 without a valid bearer token | Email, name, role, expiry | PASS |
 | OpenAPI docs | `GET /docs` | FastAPI built-in | Linked from the System page | n/a | n/a | PASS |
 
 ## Client behaviour
