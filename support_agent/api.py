@@ -842,6 +842,31 @@ def metrics(limit: int = Query(default=200, ge=1, le=200)) -> dict[str, Any]:
             if outcome.get("retried"):
                 entry["retried"] += 1
 
+    # Team-level view: the same records cut by who owns the case. Read-only over
+    # records that already exist, which is why it cannot disturb the gate.
+    by_assignee: dict[str, dict[str, Any]] = {}
+    for row in rows:
+        owner = str(row.get("assignee") or "unassigned")
+        entry = by_assignee.setdefault(
+            owner,
+            {
+                "assignee": owner,
+                "cases": 0,
+                "awaiting_approval": 0,
+                "resolved": 0,
+                "overdue": 0,
+                "tool_failures": 0,
+            },
+        )
+        entry["cases"] += 1
+        if row.get("status") == "awaiting_approval":
+            entry["awaiting_approval"] += 1
+        if row.get("status") == "resolved":
+            entry["resolved"] += 1
+        if row.get("overdue"):
+            entry["overdue"] += 1
+        entry["tool_failures"] += int(row.get("tool_failures") or 0)
+
     waiting = [row for row in rows if row.get("status") == "awaiting_approval"]
     return {
         "generated_at": now().isoformat(timespec="seconds"),
@@ -863,6 +888,11 @@ def metrics(limit: int = Query(default=200, ge=1, le=200)) -> dict[str, Any]:
             "median_wait_seconds": waits[len(waits) // 2] if waits else None,
             "slowest_wait_seconds": waits[-1] if waits else None,
         },
+        "by_assignee": sorted(
+            by_assignee.values(),
+            key=lambda entry: (entry["cases"], entry["assignee"]),
+            reverse=True,
+        ),
         "decisions_by_operator": sorted(
             by_operator.values(), key=lambda entry: entry["decisions"], reverse=True
         ),

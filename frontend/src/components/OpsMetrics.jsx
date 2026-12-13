@@ -104,6 +104,48 @@ export default function OpsMetrics() {
                 )}
               </div>
               <div>
+                <p className="label">Cases by owner</p>
+                {data.by_assignee?.length ? (
+                  <div className="table-wrap">
+                    <table className="table">
+                      <caption className="sr-only">Cases grouped by the person who owns them</caption>
+                      <thead>
+                        <tr>
+                          <th scope="col">Owner</th>
+                          <th scope="col" className="num">
+                            Cases
+                          </th>
+                          <th scope="col" className="num">
+                            Waiting
+                          </th>
+                          <th scope="col" className="num">
+                            Resolved
+                          </th>
+                          <th scope="col" className="num">
+                            Overdue
+                          </th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {data.by_assignee.map((row) => (
+                          <tr key={row.assignee}>
+                            <td className="tiny">{row.assignee}</td>
+                            <td className="num">{row.cases}</td>
+                            <td className="num">{row.awaiting_approval}</td>
+                            <td className="num">{row.resolved}</td>
+                            <td className="num">
+                              {row.overdue ? <Badge tone="danger">{row.overdue}</Badge> : 0}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                ) : (
+                  <p className="tiny faint">No cases in this window.</p>
+                )}
+              </div>
+              <div>
                 <p className="label">Decisions by operator</p>
                 {data.decisions_by_operator.length ? (
                   <div className="stack" style={{ gap: 6 }}>

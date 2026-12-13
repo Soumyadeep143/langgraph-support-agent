@@ -487,3 +487,17 @@ def test_a_message_with_no_thread_id_gets_one() -> None:
     result = SupportAgent().handle_message("", "Where is my order ORD-1001?")
     assert result.thread_id.startswith("t-")
     assert result.status == "resolved"
+
+
+def test_metrics_cut_the_queue_by_who_owns_it(client: TestClient) -> None:
+    park(client, "w-1")
+    park(client, "w-2")
+    resolve(client, "w-3")
+    client.patch("/tickets/w-1/case", json={"assignee": "Sam"}, headers=write_headers())
+
+    body = client.get("/metrics").json()
+    owners = {row["assignee"]: row for row in body["by_assignee"]}
+    assert owners["Sam"]["cases"] == 1
+    assert owners["Sam"]["awaiting_approval"] == 1
+    assert owners["unassigned"]["cases"] == 2
+    assert owners["unassigned"]["resolved"] == 1
