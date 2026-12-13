@@ -68,6 +68,13 @@ project rather than twice.
 
 Run in both a 1440x900 desktop and a Pixel 7 profile.
 
+## Lighthouse, measured on production after the accessibility fixes
+
+
+
+CLS is the one miss (target under 0.1): font swap on first paint plus the
+skeleton-to-content swap in the KPI row.
+
 ## Known test gaps
 
 - Concurrency is not covered: two simultaneous approvals on one thread both

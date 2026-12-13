@@ -55,11 +55,11 @@ target - MISSING absent - BLOCKED needs credentials or a decision - N/A not need
 
 | Check | Result | Target | Status |
 | --- | --- | --- | --- |
-| Lighthouse performance (mobile) | 90 | 90 | PASS |
-| Lighthouse accessibility (mobile) | 93 | 95 | FAIL - two causes found: a definition list rendered as a div, and h1 -> h4 heading jumps from the empty/error states. Both fixed and pushed after this measurement; not re-measured in this pass. |
+| Lighthouse performance (mobile) | 91 | 90 | PASS |
+| Lighthouse accessibility (mobile) | 100 | 95 | PASS - first run scored 93 (a definition list rendered as a div, h1 -> h4 heading jumps). Both fixed and re-measured at 100. |
 | Lighthouse best practices | 100 | 95 | PASS |
 | Lighthouse SEO | 100 | 90 | PASS |
-| LCP | 2.1 s | - | PASS |
+| LCP | 2.0 s | - | PASS |
 | CLS | 0.163 | <0.1 | FAIL - font swap on first paint plus the skeleton-to-content swap in the KPI row. Not fixed in this pass. |
 | TBT | 120 ms | - | PASS |
 | JS bundle | 383.8 kB / 123.6 kB gzip; Workflow and System are separate chunks (6.8 / 6.2 kB) | - | PASS |
@@ -90,5 +90,5 @@ call) before this is used by more than one operator.
   reason, and the empty state says so rather than showing a fixture).
 - Turns are synchronous; there is no streaming of nodes as they run.
 - No CORS headers: the console reaches the API through the same-origin rewrite.
-- CLS 0.163 and accessibility 93 were measured before the two accessibility
-  fixes shipped.
+- CLS is 0.163 against a 0.1 target: font swap on first paint plus the
+  skeleton-to-content swap in the KPI row. Not fixed.
