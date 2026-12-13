@@ -1,4 +1,5 @@
-import React, { useState } from 'react'
+import React, { useEffect, useState } from 'react'
+import { api } from '../api.js'
 import Icon from './icons.jsx'
 import { Badge, Banner, Button } from './ui.jsx'
 import { label, money, shortDateTime } from '../lib/format.js'
@@ -21,6 +22,8 @@ function formatAge(seconds) {
  * executed anything, which is the point of the panel saying so.
  */
 export default function ApprovalPanel({
+  operator = null,
+  demoOpen = false,
   pending,
   waitingSince,
   onDecide,
@@ -35,6 +38,24 @@ export default function ApprovalPanel({
 }) {
   const [approver, setApprover] = useState('')
   const [note, setNote] = useState('')
+  // The panel reads the deployment config itself (it is already cached by the
+  // api module) so the demo-token disclosure cannot go missing because a prop
+  // was not threaded through.
+  const [deployment, setDeployment] = useState(null)
+  useEffect(() => {
+    let alive = true
+    api
+      .config()
+      .then((config) => {
+        if (alive) setDeployment(config)
+      })
+      .catch(() => {})
+    return () => {
+      alive = false
+    }
+  }, [])
+  const isDemoOpen = demoOpen || Boolean(deployment?.demo_open_approvals)
+  const operatorName = operator || deployment?.operator_name || null
 
   if (!pending) return null
 
@@ -122,7 +143,11 @@ export default function ApprovalPanel({
               disabled={deciding}
               autoComplete="name"
             />
-            <span className="hint">Recorded on the action. Blank is stored as “human-reviewer”.</span>
+            <span className="hint">
+              Recorded on the action. Blank is stored as “human-reviewer”. The operator identity
+              {operatorName ? ` (${operatorName})` : ''} comes from the token this deployment issued, not from
+              this field.
+            </span>
           </label>
           <label className="field">
             <span className="label">Note</span>
@@ -136,6 +161,17 @@ export default function ApprovalPanel({
             <span className="hint">Optional.</span>
           </label>
         </div>
+
+        {isDemoOpen ? (
+          <p className="tiny muted" style={{ margin: 0 }}>
+            <strong>
+              You are approving as {operatorName || 'the demo operator'} with this deployment's public demo token.
+            </strong>{' '}
+            That is not access control: anyone with this link can approve, and the token is printed on the System
+            page on purpose. A real deployment stops serving it and requires a private operator token, which is the
+            check this panel is built for.
+          </p>
+        ) : null}
 
         <div className="gate-actions">
           <Button

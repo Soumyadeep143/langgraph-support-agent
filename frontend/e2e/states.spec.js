@@ -105,3 +105,23 @@ test('the system page states the four gaps in plain language', async ({ page }) 
   // redeploy, so the page must not say state is a SQLite file on the disk.
   await expect(page.getByText(/State is a SQLite file/i)).toHaveCount(0)
 })
+
+test('the approval panel says the demo token is not access control', async ({ page, request }) => {
+  const threadId = `t-e2e-perm-${Date.now().toString(36)}`
+  const config = await (await request.get('/api/config')).json()
+  for (const order of ['ORD-1007', 'ORD-1009', 'ORD-1006', 'ORD-1001', 'ORD-1005', 'ORD-1011']) {
+    const turn = await (
+      await request.post('/api/tickets', {
+        data: { message: `I want a refund for ${order}, the item arrived damaged.`, thread_id: threadId },
+        headers: { 'X-Demo-Token': config.demo_token },
+      })
+    ).json()
+    if (turn.status === 'awaiting_approval') break
+  }
+
+  await page.goto(`/#/tickets/${threadId}`)
+  await expect(page.getByText(/not access control/i)).toBeVisible()
+  await expect(page.getByText(/anyone with this link can approve/i)).toBeVisible()
+  // and the operator identity is named, from the token rather than the form
+  await expect(page.getByText(/comes from the token this deployment issued/i)).toBeVisible()
+})

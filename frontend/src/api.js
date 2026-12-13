@@ -21,6 +21,10 @@ let configPromise = null
 let demoToken = null
 let deploymentConfig = null
 
+export async function config() {
+  return loadConfig()
+}
+
 async function loadConfig() {
   if (deploymentConfig) return deploymentConfig
   if (!configPromise) {
@@ -117,6 +121,7 @@ function newIdempotencyKey() {
 
 export const api = {
   health: () => request('/health', { timeout: 30000 }),
+  config: () => loadConfig(),
   deploymentConfig: () => loadConfig(),
   tools: () => request('/tools'),
   graph: () => request('/graph'),

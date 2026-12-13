@@ -71,6 +71,7 @@ export default function App() {
   }, [])
 
   const health = useAsync(() => api.health(), [])
+  const deployment = useAsync(() => api.config(), [])
   const graph = useAsync(() => api.graph(), [])
   const tickets = useAsync(() => api.listTickets({ limit: 60 }), [])
 
@@ -246,6 +247,8 @@ export default function App() {
                       onBack={() => navigate('queue')}
                       notify={notify}
                       onChanged={tickets.reload}
+                      operator={deployment.data?.operator_name || null}
+                      demoOpen={Boolean(deployment.data?.demo_open_approvals)}
                     />
                   ) : route.name === 'workflow' ? (
                     <Suspense fallback={<ViewFallback />}>

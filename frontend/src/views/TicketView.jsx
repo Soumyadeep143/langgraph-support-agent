@@ -23,7 +23,7 @@ import { label, money, percent, relativeTime, shortDateTime } from '../lib/forma
 import { useElapsed, useSlow } from '../lib/hooks.js'
 import { ApiUnreachable, ApiWaking } from '../components/ApiState.jsx'
 
-export default function TicketView({ threadId, spec, onBack, notify, onChanged }) {
+export default function TicketView({ threadId, spec, onBack, notify, onChanged, operator, demoOpen }) {
   const [summary, setSummary] = useState(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(null)
@@ -278,6 +278,8 @@ export default function TicketView({ threadId, spec, onBack, notify, onChanged }
           overdue={Boolean(summary?.pending_overdue)}
           ageSeconds={summary?.pending_age_seconds}
           slaMinutes={summary?.approval_sla_minutes || 30}
+          operator={operator}
+          demoOpen={demoOpen}
           onEscalate={escalate}
           escalating={escalating}
           escalation={summary?.escalation}
