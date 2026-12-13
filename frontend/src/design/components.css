@@ -567,6 +567,30 @@
   color: var(--text-2);
 }
 
+/* Reserved space for a banner that arrives with the first API response, so its
+   insertion does not push the page down and count as layout shift. */
+.banner-slot {
+  min-height: 84px;
+}
+
+@media (max-width: 719px) {
+  .banner-slot {
+    min-height: 132px;
+  }
+}
+
+.banner-placeholder {
+  height: 84px;
+  border-style: dashed;
+  background: var(--surface-1);
+}
+
+@media (max-width: 719px) {
+  .banner-placeholder {
+    height: 132px;
+  }
+}
+
 .banner strong {
   color: var(--text);
 }
@@ -761,6 +785,7 @@
   letter-spacing: -0.03em;
   line-height: 1.05;
   font-variant-numeric: tabular-nums;
+  min-height: 32px;
 }
 
 .kpi-foot {

@@ -6,9 +6,17 @@ import { expect, test } from '@playwright/test'
 
 const stamp = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`
 
+// The write routes need the demo token, which the console reads from /config.
+// The tests do the same thing rather than assuming the routes are open.
+async function demoHeaders(request) {
+  const config = await (await request.get('/api/config')).json()
+  return config.demo_token ? { 'X-Demo-Token': config.demo_token } : {}
+}
+
 async function seedTicket(request, message, threadId) {
   const response = await request.post('/api/tickets', {
     data: { message, thread_id: threadId },
+    headers: await demoHeaders(request),
   })
   expect(response.ok(), await response.text()).toBeTruthy()
   return response.json()
@@ -87,12 +95,11 @@ test.describe('console', () => {
   })
 
   test('rejecting leaves the order untouched and says so', async ({ page, request }, testInfo) => {
-    const threadId = `t-e2e-reject-${stamp()}`
-    const message =
-      testInfo.project.name === 'mobile'
-        ? 'Please cancel ORD-1012, I ordered the wrong size.'
-        : 'Please refund ORD-1001, I changed my mind about the coffee machine.'
-    await seedTicket(request, message, threadId)
+    const threadId = `t-e2e-reject-${testInfo.project.name}-${stamp()}`
+    // A rejection does not consume an order's refund eligibility, so this can
+    // reuse the same pool the approve test walks.
+    const seeded = await seedStagedRefund(request, threadId)
+    test.skip(!seeded, 'every order in the pool has already been refunded on this API')
 
     await page.goto(`/#/tickets/${threadId}`)
     await page.getByPlaceholder('your name').fill('E2E reviewer')

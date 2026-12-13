@@ -7,7 +7,7 @@ import { Sheet } from './ui.jsx'
 const EXAMPLES = [
   'I want a refund for ORD-1007, the lamp arrived damaged.',
   'Where is my order ORD-1001?',
-  'Please cancel ORD-1012, I ordered the wrong size.',
+  'Please refund ORD-1005, the mug arrived chipped.',
   'How long do refunds take to reach my card?',
 ]
 

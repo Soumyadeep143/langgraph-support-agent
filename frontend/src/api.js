@@ -14,14 +14,48 @@ export class ApiError extends Error {
   }
 }
 
-async function request(path, { method = 'GET', body, timeout = 45000 } = {}) {
+// The routes that change state need the demo token. It is public on purpose
+// (GET /config serves it, the System page prints it), so this is a gate against
+// drive-by and cross-site writes, not authentication.
+let configPromise = null
+let demoToken = null
+let deploymentConfig = null
+
+async function loadConfig() {
+  if (deploymentConfig) return deploymentConfig
+  if (!configPromise) {
+    configPromise = request('/config', { timeout: 20000 })
+      .then((config) => {
+        deploymentConfig = config
+        demoToken = config?.demo_token || ''
+        return config
+      })
+      .catch((error) => {
+        configPromise = null
+        throw error
+      })
+  }
+  return configPromise
+}
+
+async function request(path, { method = 'GET', body, timeout = 45000, headers = {} } = {}) {
+  const finalHeaders = { ...(body ? { 'Content-Type': 'application/json' } : {}), ...headers }
+  if (method !== 'GET') {
+    try {
+      const config = await loadConfig()
+      if (config?.demo_token) finalHeaders['X-Demo-Token'] = config.demo_token
+    } catch {
+      /* the request itself will surface the failure */
+    }
+  }
+
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), timeout)
   let response
   try {
     response = await fetch(API_BASE + path, {
       method,
-      headers: body ? { 'Content-Type': 'application/json' } : undefined,
+      headers: Object.keys(finalHeaders).length ? finalHeaders : undefined,
       body: body ? JSON.stringify(body) : undefined,
       signal: controller.signal,
     })
@@ -47,20 +81,31 @@ async function request(path, { method = 'GET', body, timeout = 45000 } = {}) {
     const detail = payload?.detail
     const message =
       (typeof detail === 'string' ? detail : null) ||
-      (Array.isArray(detail) ? detail.map((d) => d.msg).join('; ') : null) ||
+      (detail && typeof detail === 'object' && !Array.isArray(detail) ? detail.message : null) ||
+      (Array.isArray(detail) ? detail.map((item) => item.msg).join('; ') : null) ||
       payload?.error?.message ||
       `Request failed with status ${response.status}`
-    throw new ApiError(message, {
-      status: response.status,
-      code: payload?.error?.code || `http_${response.status}`,
-      payload,
-    })
+    const code =
+      (detail && typeof detail === 'object' && !Array.isArray(detail) ? detail.code : null) ||
+      payload?.error?.code ||
+      `http_${response.status}`
+    throw new ApiError(message, { status: response.status, code, payload })
   }
   return payload
 }
 
+function newIdempotencyKey() {
+  try {
+    if (typeof crypto !== 'undefined' && crypto.randomUUID) return crypto.randomUUID()
+  } catch {
+    /* fall through */
+  }
+  return `key-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`
+}
+
 export const api = {
   health: () => request('/health', { timeout: 30000 }),
+  deploymentConfig: () => loadConfig(),
   tools: () => request('/tools'),
   graph: () => request('/graph'),
   listTickets: ({ limit = 60, status = null } = {}) => {
@@ -70,6 +115,13 @@ export const api = {
   },
   submitTicket: (payload) => request('/tickets', { method: 'POST', body: payload, timeout: 60000 }),
   decide: (threadId, payload) =>
-    request(`/tickets/${encodeURIComponent(threadId)}/approval`, { method: 'POST', body: payload, timeout: 60000 }),
+    request(`/tickets/${encodeURIComponent(threadId)}/approval`, {
+      method: 'POST',
+      body: payload,
+      timeout: 60000,
+      headers: { 'Idempotency-Key': payload.idempotency_key || newIdempotencyKey() },
+    }),
   ticket: (threadId) => request(`/tickets/${encodeURIComponent(threadId)}`),
 }
+
+export { newIdempotencyKey }

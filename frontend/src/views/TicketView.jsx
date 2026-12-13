@@ -1,5 +1,5 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react'
-import { api, UPSTREAM } from '../api.js'
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { api, newIdempotencyKey, UPSTREAM } from '../api.js'
 import Icon from '../components/icons.jsx'
 import ApprovalPanel from '../components/ApprovalPanel.jsx'
 import ToolCalls from '../components/ToolCalls.jsx'
@@ -32,6 +32,9 @@ export default function TicketView({ threadId, spec, onBack, notify, onChanged }
   const [sending, setSending] = useState(false)
   const [sendError, setSendError] = useState(null)
   const [showRaw, setShowRaw] = useState(false)
+  // one key per decision, reused if the operator retries after an error, so a
+  // retry cannot decide the same ticket twice
+  const decisionKey = useRef(null)
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -77,8 +80,15 @@ export default function TicketView({ threadId, spec, onBack, notify, onChanged }
   const decide = async (decision, approver, note) => {
     setDeciding(true)
     setDecisionError(null)
+    if (!decisionKey.current) decisionKey.current = newIdempotencyKey()
     try {
-      const resumed = await api.decide(threadId, { decision, approver, note })
+      const resumed = await api.decide(threadId, {
+        decision,
+        approver,
+        note,
+        idempotency_key: decisionKey.current,
+      })
+      decisionKey.current = null
       setResult(resumed)
       await load()
       onChanged?.()

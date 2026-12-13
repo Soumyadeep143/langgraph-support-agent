@@ -3,11 +3,19 @@
 from __future__ import annotations
 
 from collections.abc import Iterator
+from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
 
 from support_agent.api import app
+from support_agent.config import demo_token
+
+
+def post(client: TestClient, path: str, **kwargs: Any) -> Any:
+    """POST with the demo token, which every mutating route now requires."""
+    headers = {**(kwargs.pop("headers", None) or {}), "X-Demo-Token": demo_token()}
+    return client.post(path, headers=headers, **kwargs)
 
 
 @pytest.fixture()
@@ -36,7 +44,8 @@ def test_tools_endpoint_exposes_schemas(client: TestClient) -> None:
 
 
 def test_refund_round_trip_through_the_api(client: TestClient) -> None:
-    created = client.post(
+    created = post(
+        client,
         "/tickets",
         json={
             "message": "I want a refund for ORD-1007, the lamp arrived damaged.",
@@ -53,8 +62,8 @@ def test_refund_round_trip_through_the_api(client: TestClient) -> None:
     assert pending["pending_action"]["amount"] == 89.0
     assert pending["history"][0]["role"] == "customer"
 
-    approved = client.post(
-        "/tickets/api-1/approval", json={"decision": "approved", "approver": "ops-lead"}
+    approved = post(
+        client, "/tickets/api-1/approval", json={"decision": "approved", "approver": "ops-lead"}
     )
     assert approved.status_code == 200
     final = approved.json()
@@ -62,14 +71,14 @@ def test_refund_round_trip_through_the_api(client: TestClient) -> None:
     assert "issue_refund" in final["tools_called"]
     assert final["action_result"]["status"] == "issued"
 
-    again = client.post("/tickets/api-1/approval", json={"decision": "approved"})
+    again = post(client, "/tickets/api-1/approval", json={"decision": "approved"})
     assert again.status_code == 409
 
 
 def test_second_turn_on_the_same_thread_keeps_memory(client: TestClient) -> None:
-    client.post("/tickets", json={"message": "Where is my order ORD-1001?", "thread_id": "api-2"})
-    follow_up = client.post(
-        "/tickets", json={"message": "Can I get a refund for it?", "thread_id": "api-2"}
+    post(client, "/tickets", json={"message": "Where is my order ORD-1001?", "thread_id": "api-2"})
+    follow_up = post(
+        client, "/tickets", json={"message": "Can I get a refund for it?", "thread_id": "api-2"}
     ).json()
     assert follow_up["order_id"] == "ORD-1001"
     assert follow_up["turn"] == 2
@@ -80,4 +89,4 @@ def test_unknown_thread_is_a_404(client: TestClient) -> None:
 
 
 def test_empty_message_is_rejected(client: TestClient) -> None:
-    assert client.post("/tickets", json={"message": ""}).status_code == 422
+    assert post(client, "/tickets", json={"message": ""}).status_code == 422

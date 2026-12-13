@@ -1,6 +1,26 @@
 /* Reset, base typography, focus, and a few utilities. Mobile-first: the
    smallest screen is the default and media queries only ever add. */
 
+/* Fallback faces with metrics adjusted to match the webfonts, so swapping in
+   Inter or JetBrains Mono does not move the text on the page. */
+@font-face {
+  font-family: "Inter Fallback";
+  src: local("Arial"), local("Helvetica Neue"), local("Liberation Sans");
+  size-adjust: 107%;
+  ascent-override: 90%;
+  descent-override: 22%;
+  line-gap-override: 0%;
+}
+
+@font-face {
+  font-family: "JetBrains Mono Fallback";
+  src: local("Menlo"), local("DejaVu Sans Mono"), local("Courier New");
+  size-adjust: 100%;
+  ascent-override: 88%;
+  descent-override: 22%;
+  line-gap-override: 0%;
+}
+
 *,
 *::before,
 *::after {

@@ -39,6 +39,17 @@ _KEY_ENV = {
 
 STUB_MODEL = "deterministic-stub"
 
+# A demo gate, not authentication. The console reads this from GET /config and
+# sends it on the routes that mutate state, so a drive-by or cross-site write is
+# refused while a visitor can still try the demo. It does not stop someone who
+# reads the page, and the System page says so.
+DEFAULT_DEMO_TOKEN = "demo-approve"
+
+
+def demo_token() -> str:
+    """Token required on the mutating routes. Empty string disables the gate."""
+    return (os.environ.get("SUPPORT_AGENT_DEMO_TOKEN") or DEFAULT_DEMO_TOKEN).strip()
+
 
 def data_dir() -> Path:
     """Directory holding the JSON fixtures (orders, policy, knowledge base)."""
@@ -137,4 +148,5 @@ def settings_summary() -> dict[str, Any]:
         "reason": settings.reason,
         "data_dir": str(data_dir()),
         "state_dir": str(state_dir()),
+        "demo_token_required": bool(demo_token()),
     }

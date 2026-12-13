@@ -4,12 +4,18 @@
 
 Endpoints
     GET  /health                       provider, model, tools, checkpointer
+    GET  /config                       the demo token the console sends on writes
     GET  /tools                        the tool registry with JSON schemas
     GET  /graph                        the compiled graph: nodes, edges, gate
     GET  /tickets                      threads the checkpointer holds, newest first
     POST /tickets                      send a customer message, get the turn result
     POST /tickets/{thread_id}/approval approve or reject the staged action
     GET  /tickets/{thread_id}          state, pending action and conversation history
+
+The read routes are open. The two routes that change state require the demo
+token in ``X-Demo-Token``: a gate against drive-by and cross-site writes, not
+authentication. The approval route is serialised per thread and accepts an
+``Idempotency-Key`` so a retry cannot decide the same ticket twice.
 
 A ticket that needs a money-moving action comes back with
 ``status: "awaiting_approval"`` and the staged ``pending_action``. Nothing is
@@ -30,11 +36,11 @@ from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from typing import Any, Literal
 
-from fastapi import FastAPI, HTTPException, Query, Request, Response
+from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, Response
 from pydantic import BaseModel, Field
 
 from . import __version__
-from .config import settings_summary
+from .config import demo_token, settings_summary
 from .graph import graph_spec
 from .logging import REQUEST_ID_HEADER, get_logger, set_request_id
 from .memory import close_checkpointer
@@ -126,6 +132,40 @@ class ApprovalIn(BaseModel):
         default=None, description="Who approved it (recorded on the action)"
     )
     note: str | None = Field(default=None, description="Reason, shown to the customer if rejected")
+    idempotency_key: str | None = Field(
+        default=None,
+        max_length=200,
+        description=(
+            "Optional. Repeating a decision with the same key replays the first answer "
+            "instead of resuming the graph again."
+        ),
+    )
+
+
+def require_demo_token(
+    x_demo_token: str | None = Header(default=None, alias="X-Demo-Token"),
+) -> None:
+    """Gate the routes that change state behind the demo token.
+
+        Deliberately not authentication: the console reads the token from
+        ``GET /config`` and the System page prints it, so a visitor can still try the
+    demo. It stops a drive-by request and a cross-site one (which cannot read the
+        token), and nothing more.
+    """
+    expected = demo_token()
+    if not expected:
+        return
+    if (x_demo_token or "").strip() != expected:
+        raise HTTPException(
+            status_code=401,
+            detail={
+                "code": "demo_token_required",
+                "message": (
+                    "This route changes state and needs the demo token. Read it from "
+                    "GET /config and send it in the X-Demo-Token header."
+                ),
+            },
+        )
 
 
 def _agent() -> SupportAgent:
@@ -152,6 +192,26 @@ def tools() -> list[dict[str, Any]]:
     ]
 
 
+@app.get("/config")
+def config() -> dict[str, Any]:
+    """What the console needs to talk to this deployment.
+
+    The demo token is public on purpose: the console sends it on the mutating
+    routes and the System page prints it so a visitor can try the demo.
+    """
+    token = demo_token()
+    return {
+        "demo_token": token,
+        "demo_token_required": bool(token),
+        "mutating_routes": ["POST /tickets", "POST /tickets/{thread_id}/approval"],
+        "note": (
+            "Demo gate, not authentication: it refuses a request that does not carry "
+            "the token, which stops drive-by and cross-site writes. It does not stop "
+            "someone who reads this page."
+        ),
+    }
+
+
 @app.get("/tickets")
 def list_tickets(
     limit: int = Query(default=50, ge=1, le=200, description="Maximum threads to return"),
@@ -171,7 +231,7 @@ def graph() -> dict[str, Any]:
     return graph_spec()
 
 
-@app.post("/tickets")
+@app.post("/tickets", dependencies=[Depends(require_demo_token)])
 def create_ticket(payload: TicketIn) -> dict[str, Any]:
     agent = _agent()
     thread_id = payload.thread_id or agent.new_thread_id()
@@ -179,13 +239,31 @@ def create_ticket(payload: TicketIn) -> dict[str, Any]:
     return result.as_dict()
 
 
-@app.post("/tickets/{thread_id}/approval")
-def decide(thread_id: str, payload: ApprovalIn) -> dict[str, Any]:
+@app.post("/tickets/{thread_id}/approval", dependencies=[Depends(require_demo_token)])
+def decide(
+    thread_id: str,
+    payload: ApprovalIn,
+    idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
+) -> dict[str, Any]:
     agent = _agent()
+    key = (payload.idempotency_key or idempotency_key or "").strip() or None
     try:
-        result = agent.resume(thread_id, payload.decision, payload.approver, payload.note)
+        result = agent.resume(
+            thread_id, payload.decision, payload.approver, payload.note, idempotency_key=key
+        )
     except NoPendingApproval as exc:
-        raise HTTPException(status_code=409, detail=str(exc)) from exc
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "code": "no_pending_approval",
+                "message": str(exc),
+                "thread_id": thread_id,
+                "hint": (
+                    "Another decision already resolved this thread. Read GET "
+                    "/tickets/{thread_id} to see how it ended."
+                ),
+            },
+        ) from exc
     return result.as_dict()
 
 

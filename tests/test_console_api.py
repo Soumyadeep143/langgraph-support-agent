@@ -3,12 +3,20 @@
 from __future__ import annotations
 
 from collections.abc import Iterator
+from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
 
 from support_agent.api import app
+from support_agent.config import demo_token
 from support_agent.graph import graph_spec
+
+
+def post(client: TestClient, path: str, **kwargs: Any) -> Any:
+    """POST with the demo token, which every mutating route now requires."""
+    headers = {**(kwargs.pop("headers", None) or {}), "X-Demo-Token": demo_token()}
+    return client.post(path, headers=headers, **kwargs)
 
 
 @pytest.fixture()
@@ -43,8 +51,9 @@ def test_graph_spec_needs_no_checkpointer() -> None:
 
 
 def test_ticket_queue_lists_threads_newest_first(client: TestClient) -> None:
-    client.post("/tickets", json={"message": "Where is my order ORD-1001?", "thread_id": "q-1"})
-    client.post(
+    post(client, "/tickets", json={"message": "Where is my order ORD-1001?", "thread_id": "q-1"})
+    post(
+        client,
         "/tickets",
         json={
             "message": "I want a refund for ORD-1007, the lamp arrived damaged.",
@@ -67,8 +76,9 @@ def test_ticket_queue_lists_threads_newest_first(client: TestClient) -> None:
 
 
 def test_ticket_queue_filters_by_status(client: TestClient) -> None:
-    client.post("/tickets", json={"message": "Where is my order ORD-1001?", "thread_id": "f-1"})
-    client.post(
+    post(client, "/tickets", json={"message": "Where is my order ORD-1001?", "thread_id": "f-1"})
+    post(
+        client,
         "/tickets",
         json={
             "message": "I want a refund for ORD-1007, the lamp arrived damaged.",
@@ -92,7 +102,8 @@ def test_ticket_queue_rejects_a_bad_limit(client: TestClient) -> None:
 
 
 def test_turn_result_carries_node_timings(client: TestClient) -> None:
-    body = client.post(
+    body = post(
+        client,
         "/tickets",
         json={
             "message": "I want a refund for ORD-1007, the lamp arrived damaged.",

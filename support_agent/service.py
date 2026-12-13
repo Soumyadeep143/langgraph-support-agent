@@ -8,6 +8,7 @@ returns a flat ``TurnResult`` instead of raw graph state.
 from __future__ import annotations
 
 import re
+import threading
 import time
 import uuid
 from dataclasses import asdict, dataclass, field
@@ -24,6 +25,23 @@ from .memory import build_checkpointer
 CITATION_RE = re.compile(r"\bKB-[A-Z]+-\d+\b")
 
 log = get_logger()
+
+# One lock per thread. Two decisions arriving together on the same parked thread
+# are serialised here, so the second one sees that nothing is pending and gets a
+# 409 instead of resuming the graph a second time. The registry itself is guarded
+# so two threads cannot create the same lock twice.
+_THREAD_LOCKS: dict[str, threading.Lock] = {}
+_THREAD_LOCKS_GUARD = threading.Lock()
+
+
+def thread_lock(thread_id: str) -> threading.Lock:
+    """The lock for one thread id, created on first use."""
+    with _THREAD_LOCKS_GUARD:
+        lock = _THREAD_LOCKS.get(thread_id)
+        if lock is None:
+            lock = threading.Lock()
+            _THREAD_LOCKS[thread_id] = lock
+        return lock
 
 
 class NoPendingApproval(RuntimeError):
@@ -63,6 +81,10 @@ class SupportAgent:
     ) -> None:
         self.checkpointer = checkpointer if checkpointer is not None else build_checkpointer()
         self.graph = graph if graph is not None else build_graph(self.checkpointer)
+        # idempotency keys already answered, so a retried decision replays the
+        # same result instead of resuming the graph again
+        self._decisions: dict[str, dict[str, Any]] = {}
+        self._decisions_guard = threading.Lock()
 
     # ------------------------------------------------------------------ helpers
     def _config(self, thread_id: str) -> dict[str, Any]:
@@ -131,6 +153,13 @@ class SupportAgent:
         """Run one customer message through the graph."""
         if not thread_id:
             thread_id = self.new_thread_id()
+        with thread_lock(thread_id):
+            return self._run_turn(thread_id, message, customer_email)
+
+    def _run_turn(
+        self, thread_id: str, message: str, customer_email: str | None = None
+    ) -> TurnResult:
+        """The body of a turn. Callers hold the thread's lock."""
         ensure_request_id()
         started = time.perf_counter()
         previous = self._snapshot(thread_id)
@@ -174,28 +203,58 @@ class SupportAgent:
         decision: str,
         approver: str | None = None,
         note: str | None = None,
+        idempotency_key: str | None = None,
     ) -> TurnResult:
-        """Send a human decision to a thread parked at the approval gate."""
-        if self.pending(thread_id) is None:
-            raise NoPendingApproval(f"thread {thread_id!r} has no action waiting for approval")
-        ensure_request_id()
-        started = time.perf_counter()
-        log.info(
-            "turn.resume",
-            extra={
-                "event": "turn.resume",
-                "thread_id": thread_id,
-                "decision": decision,
-                "approver": approver or "unspecified",
-            },
-        )
-        values = self.graph.invoke(
-            Command(resume={"decision": decision, "approver": approver, "note": note}),
-            self._config(thread_id),
-        )
-        result = self._to_result(dict(values), thread_id)
-        self._log_turn("turn.resolved", result, started)
-        return result
+        """Send a human decision to a thread parked at the approval gate.
+
+        Serialised per thread: the second of two simultaneous decisions finds
+        nothing pending and raises ``NoPendingApproval``, which the API turns
+        into a 409. A repeated ``idempotency_key`` replays the first answer
+        instead of resuming the graph again, so a client retry after a timeout
+        cannot issue a second refund.
+        """
+        with thread_lock(thread_id):
+            if idempotency_key:
+                with self._decisions_guard:
+                    cached = self._decisions.get(idempotency_key)
+                if cached is not None and cached.get("thread_id") == thread_id:
+                    log.info(
+                        "turn.replay",
+                        extra={
+                            "event": "turn.replay",
+                            "thread_id": thread_id,
+                            "idempotency_key": idempotency_key,
+                        },
+                    )
+                    replay: TurnResult = cached["result"]
+                    return replay
+            if self.pending(thread_id) is None:
+                raise NoPendingApproval(f"thread {thread_id!r} has no action waiting for approval")
+            ensure_request_id()
+            started = time.perf_counter()
+            log.info(
+                "turn.resume",
+                extra={
+                    "event": "turn.resume",
+                    "thread_id": thread_id,
+                    "decision": decision,
+                    "approver": approver or "unspecified",
+                    "idempotency_key": idempotency_key or "",
+                },
+            )
+            values = self.graph.invoke(
+                Command(resume={"decision": decision, "approver": approver, "note": note}),
+                self._config(thread_id),
+            )
+            result = self._to_result(dict(values), thread_id)
+            if idempotency_key:
+                with self._decisions_guard:
+                    self._decisions[idempotency_key] = {
+                        "thread_id": thread_id,
+                        "result": result,
+                    }
+            self._log_turn("turn.resolved", result, started)
+            return result
 
     def pending(self, thread_id: str) -> dict[str, Any] | None:
         snapshot = self.graph.get_state(self._config(thread_id))

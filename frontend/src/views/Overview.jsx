@@ -58,14 +58,22 @@ export default function Overview({ tickets, loading, error, health, onOpenTicket
         </p>
       </div>
 
-      {health && health.llm_enabled === false ? (
-        <Banner tone="warn" icon="alert">
-          <strong>Deterministic stub mode.</strong> The API reports “{health.reason || 'no provider key set'}”, so triage
-          runs the rule-based path in <span className="mono">triage.py</span>. Intent, urgency and confidence are real
-          outputs of that path, not a language model's. The graph, the tools, the memory and the approval gate are the
-          same ones a model-backed run uses.
-        </Banner>
-      ) : null}
+      {/* The slot is reserved before /health answers, so the disclosure cannot
+          push the page down when it arrives (that insert was the layout shift). */}
+      {health && health.llm_enabled ? null : (
+        <div className="banner-slot">
+          {health ? (
+            <Banner tone="warn" icon="alert">
+              <strong>Deterministic stub mode.</strong> Triage runs the rules in{' '}
+              <span className="mono">triage.py</span>, not a model: “{health.reason || 'no provider key set'}”. Intent
+              and confidence are that path's real output. The graph, tools, memory and gate are the same ones a
+              model-backed run uses.
+            </Banner>
+          ) : (
+            <div className="banner banner-placeholder" aria-hidden="true" />
+          )}
+        </div>
+      )}
 
       {error ? (
         <Card>
