@@ -254,8 +254,27 @@
 .content {
   flex: 1 1 auto;
   padding: var(--sp-4);
-  padding-bottom: calc(88px + env(safe-area-inset-bottom, 0px));
   width: 100%;
+}
+
+/* App shell under 861px: the page scrolls inside .main and the bottom bar
+   takes its own row, so no control can end up underneath it. */
+@media (max-width: 860px) {
+  .app {
+    grid-template-rows: minmax(0, 1fr) auto;
+    height: 100dvh;
+    min-height: 0;
+  }
+
+  .main {
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior-y: contain;
+  }
+
+  .content {
+    padding-bottom: var(--sp-4);
+  }
 }
 
 .content-inner {
@@ -269,7 +288,10 @@
 
 /* ------------------------------------------------------------- mobile nav */
 .mobile-nav {
-  position: fixed;
+  /* Sits in the grid, not over it: a fixed bar at the bottom edge covered
+     whatever control happened to land there (measured: the overview's "Full
+     queue" button, 89% under the System tab at 600x960). */
+  position: sticky;
   z-index: 60;
   inset: auto 0 0 0;
   display: grid;
