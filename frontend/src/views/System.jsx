@@ -166,7 +166,12 @@ export default function System({ health, refreshHealth }) {
             ) : null
           }
         />
-        <div className="card-body">
+        <div className="card-body stack" style={{ gap: 12 }}>
+          <Banner tone="warn" icon="alert">
+            <strong>All six tools are simulated.</strong> They read JSON fixtures in the repository. No order system,
+            payment provider or CRM is called, so an approved refund is recorded locally and nothing leaves the
+            process. The graph, the gate, the trace and the persistence are real.
+          </Banner>
           {tools.loading && !tools.data ? (
             <SkeletonRows rows={4} height={18} />
           ) : tools.error ? (
@@ -177,6 +182,7 @@ export default function System({ health, refreshHealth }) {
                 <div key={tool.name} className="tool-call">
                   <div className="tool-call-head">
                     <span className="tool-name">{tool.name}</span>
+                    <Badge tone={tool.kind === 'simulated' ? 'warn' : 'accent'}>{tool.kind || 'simulated'}</Badge>
                     {Object.keys(tool.args || {}).length ? (
                       <span className="chip-row" style={{ marginLeft: 'auto' }}>
                         {Object.keys(tool.args).map((arg) => (
@@ -191,6 +197,9 @@ export default function System({ health, refreshHealth }) {
                   </div>
                   <p className="tiny muted" style={{ margin: 0 }}>
                     {tool.description || 'No description published.'}
+                  </p>
+                  <p className="tiny faint" style={{ margin: 0 }}>
+                    reads {tool.source || 'a local fixture'}
                   </p>
                 </div>
               ))}

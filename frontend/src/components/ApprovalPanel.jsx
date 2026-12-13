@@ -30,6 +30,15 @@ export default function ApprovalPanel({ pending, waitingSince, onDecide, decidin
         <Badge tone="gate">graph suspended</Badge>
       </div>
       <div className="gate-body">
+        {pending.simulated !== false ? (
+          <Banner tone="warn" icon="alert">
+            <strong>This action is simulated.</strong> Approving runs{' '}
+            <span className="mono">{pending.tool || 'issue_refund'}</span>, which writes a record to a local JSON
+            fixture. No payment provider is called, no order system is touched and no money moves. The gate, the
+            resume and the trace are real; the money is not.
+          </Banner>
+        ) : null}
+
         <div className="gate-facts">
           <div className="gate-fact">
             <span className="gate-fact-label">Action</span>

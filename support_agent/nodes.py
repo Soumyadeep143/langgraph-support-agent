@@ -21,7 +21,7 @@ from .config import now
 from .llm import get_client
 from .memory import get_customer_memory
 from .state import SupportState
-from .tools import TOOL_MAP
+from .tools import TOOL_KIND, TOOL_MAP
 from .tools.escalation import QUEUES
 from .tools.store import get_store
 from .triage import extract_entities, infer_condition, mentions_prior_order, triage
@@ -239,11 +239,20 @@ def approval_gate(state: SupportState) -> dict[str, Any]:
     approved resume.
     """
     pending = state.get("pending_action") or {}
+    action_tool = "cancel_order" if pending.get("type") == "cancel" else "issue_refund"
     payload = {
         "type": "approval_request",
         "thread_id": state.get("thread_id", ""),
         "requested_at": now().isoformat(timespec="seconds"),
-        "action": pending,
+        # the console shows this on the approval screen itself: the action is
+        # recorded locally, no payment provider is called and no money moves
+        "simulated": TOOL_KIND.get(action_tool) == "simulated",
+        "tool": action_tool,
+        "action": {
+            **pending,
+            "simulated": TOOL_KIND.get(action_tool) == "simulated",
+            "tool": action_tool,
+        },
         "summary": (
             f"{str(pending.get('type', 'action')).title()} of "
             f"{pending.get('amount', 0):.2f} {pending.get('currency', 'USD')} "

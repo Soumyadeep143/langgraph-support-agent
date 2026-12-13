@@ -20,12 +20,29 @@ IRREVERSIBLE_TOOLS = [issue_refund, cancel_order]
 
 ALL_TOOLS = READ_TOOLS + IRREVERSIBLE_TOOLS
 
+# Every tool in this registry reads a local fixture. Nothing leaves the process:
+# there is no order system, no payment provider and no CRM behind them. The API
+# and the console label that, because a refund that looks real and is not is
+# worse than an obvious stub.
+TOOL_KIND = {tool.name: "simulated" for tool in ALL_TOOLS}
+
+TOOL_SOURCE = {
+    "order_lookup": "data/orders.json",
+    "refund_eligibility": "data/orders.json, data/refund_policy.json",
+    "kb_search": "data/kb.json",
+    "create_escalation": "in-memory queue",
+    "issue_refund": "data/orders.json, refund recorded locally",
+    "cancel_order": "data/orders.json, cancellation recorded locally",
+}
+
 TOOL_MAP = {tool.name: tool for tool in ALL_TOOLS}
 
 __all__ = [
     "ALL_TOOLS",
     "READ_TOOLS",
     "IRREVERSIBLE_TOOLS",
+    "TOOL_KIND",
+    "TOOL_SOURCE",
     "TOOL_MAP",
     "order_lookup",
     "refund_eligibility",

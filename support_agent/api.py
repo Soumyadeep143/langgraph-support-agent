@@ -45,7 +45,7 @@ from .graph import graph_spec
 from .logging import REQUEST_ID_HEADER, get_logger, set_request_id
 from .memory import checkpointer_info, close_checkpointer
 from .service import NoPendingApproval, SupportAgent, get_agent
-from .tools import ALL_TOOLS
+from .tools import ALL_TOOLS, TOOL_KIND, TOOL_SOURCE
 
 log = get_logger()
 
@@ -181,13 +181,20 @@ def health() -> dict[str, Any]:
         **settings_summary(),
         **checkpointer_info(agent.checkpointer),
         "tools": [tool.name for tool in ALL_TOOLS],
+        "tools_kind": "simulated",
     }
 
 
 @app.get("/tools")
 def tools() -> list[dict[str, Any]]:
     return [
-        {"name": tool.name, "description": (tool.description or "").strip(), "args": tool.args}
+        {
+            "name": tool.name,
+            "description": (tool.description or "").strip(),
+            "args": tool.args,
+            "kind": TOOL_KIND.get(tool.name, "simulated"),
+            "source": TOOL_SOURCE.get(tool.name, "local fixture"),
+        }
         for tool in ALL_TOOLS
     ]
 

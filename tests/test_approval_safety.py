@@ -199,3 +199,20 @@ def test_two_simultaneous_messages_get_their_own_turns() -> None:
         thread.join(timeout=20)
 
     assert sorted(turns) == [1, 2]
+
+
+# --------------------------------------------------------------- simulated
+def test_every_tool_is_labelled_simulated(client: TestClient) -> None:
+    tools = client.get("/tools").json()
+    assert len(tools) == 6
+    assert all(tool["kind"] == "simulated" for tool in tools)
+    assert all(tool["source"] for tool in tools)
+    assert client.get("/health").json()["tools_kind"] == "simulated"
+
+
+def test_the_pending_action_carries_the_simulated_flag(client: TestClient) -> None:
+    body = _park(client, "sim-1")
+    action = body["pending_action"]
+    assert action["simulated"] is True
+    assert action["tool"] == "issue_refund"
+    assert action["order_id"] == "ORD-1007"

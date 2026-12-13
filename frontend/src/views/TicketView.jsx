@@ -329,7 +329,11 @@ export default function TicketView({ threadId, spec, onBack, notify, onChanged }
           <Card>
             <CardHeader
               title="Tool calls"
-              subtitle={toolCalls.length ? `${toolCalls.length} calls, with the arguments the graph passed` : 'No tools ran'}
+              subtitle={
+                toolCalls.length
+                  ? `${toolCalls.length} calls against local fixtures, with the arguments the graph passed`
+                  : 'No tools ran'
+              }
               icon="database"
             />
             <div className="card-body">
