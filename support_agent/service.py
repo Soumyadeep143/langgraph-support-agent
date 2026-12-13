@@ -339,6 +339,49 @@ class SupportAgent:
             "history": self.history(thread_id),
         }
 
+    def workflow_history(self, thread_id: str, limit: int = 100) -> list[dict[str, Any]]:
+        """Every checkpoint the graph wrote for a thread, newest first.
+
+        This is the checkpointer's own record, not a log this service keeps
+        beside it: each row is a real state snapshot with the step number, what
+        wrote it and which node the graph was about to run. Reading it cannot
+        change the thread, so it is safe to offer on a parked approval.
+        """
+        rows: list[dict[str, Any]] = []
+        try:
+            history = self.graph.get_state_history(self._config(thread_id))
+        except Exception:  # noqa: BLE001 - a saver without history is not a 500
+            return rows
+        for snapshot in history:
+            values = getattr(snapshot, "values", None) or {}
+            meta = getattr(snapshot, "metadata", None) or {}
+            config = getattr(snapshot, "config", None) or {}
+            rows.append(
+                {
+                    "step": meta.get("step"),
+                    "source": meta.get("source"),
+                    # This version of the checkpointer does not record writes in
+                    # the metadata, so the node that produced a snapshot is read
+                    # from the older snapshot's `next`: that is the node that
+                    # was about to run when it was taken.
+                    "ran": None,
+                    "next": list(getattr(snapshot, "next", ()) or ()),
+                    "created_at": str(getattr(snapshot, "created_at", "") or ""),
+                    "checkpoint_id": (config.get("configurable") or {}).get("checkpoint_id"),
+                    "turn": values.get("turn"),
+                    "status": values.get("status"),
+                    "intent": values.get("intent"),
+                }
+            )
+            if len(rows) >= max(1, limit):
+                break
+        # Newest first, so the older row at i+1 is the one whose `next` is the
+        # node that produced row i.
+        for index in range(len(rows) - 1):
+            following = rows[index + 1]["next"]
+            rows[index]["ran"] = following[0] if following else None
+        return rows
+
     def list_threads(self, limit: int = 50, status: str | None = None) -> list[dict[str, Any]]:
         """Threads the checkpointer knows about, newest first.
 

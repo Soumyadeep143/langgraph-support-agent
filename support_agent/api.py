@@ -14,6 +14,7 @@ Endpoints
     PATCH /tickets/{thread_id}/case    assign a case or set its priority
     GET  /tickets/{thread_id}/comments the human comments on a case
     POST /tickets/{thread_id}/comments add one
+    GET  /tickets/{thread_id}/history  the checkpointer's state history for a thread
     GET  /queue/approvals              what is waiting on a human, oldest first
     GET  /metrics                      operational numbers, each counted from a record
     GET  /audit                        every approval decision, newest first
@@ -946,6 +947,28 @@ def add_comment(thread_id: str, payload: CommentIn, request: Request) -> dict[st
             status_code=422, detail={"code": "bad_case_field", "message": str(exc)}
         ) from exc
     return {"comment": row, "operator": operator["name"], "operator_role": operator["role"]}
+
+
+@app.get("/tickets/{thread_id}/history")
+def ticket_history(
+    thread_id: str, limit: int = Query(default=100, ge=1, le=500)
+) -> dict[str, Any]:
+    """The workflow history: every checkpoint the graph wrote, newest first.
+
+    Read straight from the checkpointer, so it is the same record the resume
+    depends on rather than a parallel story. Read-only, which is why it is open
+    on a thread that is parked at the gate.
+    """
+    agent = _agent()
+    if not agent.state_summary(thread_id).get("found"):
+        raise HTTPException(status_code=404, detail=f"thread {thread_id!r} not found")
+    steps = agent.workflow_history(thread_id, limit=limit)
+    return {
+        "thread_id": thread_id,
+        "count": len(steps),
+        "steps": steps,
+        "source": "the checkpointer's state history for this thread",
+    }
 
 
 @app.get("/audit")

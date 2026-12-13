@@ -37,6 +37,7 @@ export default function TicketView({ threadId, spec, onBack, notify, onChanged, 
   const [showRaw, setShowRaw] = useState(false)
   const [audit, setAudit] = useState(null)
   const [escalating, setEscalating] = useState(false)
+  const [historySteps, setHistorySteps] = useState(null)
   const [commentDraft, setCommentDraft] = useState('')
   const [commenting, setCommenting] = useState(false)
   const [commentError, setCommentError] = useState(null)
@@ -100,6 +101,21 @@ export default function TicketView({ threadId, spec, onBack, notify, onChanged, 
   useEffect(() => {
     loadAudit()
   }, [loadAudit, status])
+
+  useEffect(() => {
+    let live = true
+    api
+      .history(threadId)
+      .then((body) => {
+        if (live) setHistorySteps(body.steps || [])
+      })
+      .catch(() => {
+        if (live) setHistorySteps([])
+      })
+    return () => {
+      live = false
+    }
+  }, [threadId, status, turn])
 
   const escalate = async (reason) => {
     setEscalating(true)
@@ -516,6 +532,56 @@ export default function TicketView({ threadId, spec, onBack, notify, onChanged, 
                   The trace is written per turn. Send a message on this thread to produce one.
                 </EmptyState>
               )}
+            </div>
+          </Card>
+
+          <Card>
+            <CardHeader
+              title="Workflow history"
+              subtitle={
+                historySteps?.length
+                  ? `${historySteps.length} checkpoints the graph wrote for this thread, newest first`
+                  : 'Reading the checkpointer…'
+              }
+              icon="git"
+            />
+            <div className="card-body">
+              {historySteps?.length ? (
+                <div className="activity">
+                  {historySteps.slice(0, 24).map((row, index) => (
+                    <div className="activity-item" key={row.checkpoint_id || `${row.step}-${index}`}>
+                      <div className="activity-main">
+                        <span className="activity-title">
+                          <Badge tone="default" mono>
+                            step {row.step ?? '–'}
+                          </Badge>
+                          <span className="mono tiny">{row.ran || 'input'}</span>
+                          {row.next?.length ? (
+                            <span className="tiny faint">→ {row.next.join(', ')}</span>
+                          ) : (
+                            <span className="tiny faint">end of turn</span>
+                          )}
+                        </span>
+                        <span className="stat-line">
+                          <span>{row.created_at ? shortDateTime(row.created_at) : '–'}</span>
+                          {row.status ? <span>· {label(row.status)}</span> : null}
+                          <span className="mono tiny">· {String(row.checkpoint_id || '').slice(0, 8)}</span>
+                        </span>
+                      </div>
+                      <span className="tiny faint mono">{row.source}</span>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <p className="tiny faint" style={{ margin: 0 }}>
+                  No checkpoints for this thread yet. The graph writes one per step, and this list is read straight from
+                  the checkpointer the resume depends on.
+                </p>
+              )}
+              <p className="tiny faint" style={{ marginTop: 10 }}>
+                Read-only: <span className="mono">GET /tickets/{threadId}/history</span>. Each row is a real state
+                snapshot, so this is the same record the approval resume reads rather than a second story beside it.
+              </p>
             </div>
           </Card>
 

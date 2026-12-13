@@ -148,3 +148,21 @@ test.describe('multi-case inbox', () => {
     await expect(page.getByText('Tool failures')).toBeVisible()
   })
 })
+
+test.describe('workflow history', () => {
+  test('the ticket page lists the checkpoints the graph wrote', async ({ page, request }) => {
+    const threadId = `t-hist-${stamp()}`
+    const staged = await park(request, threadId)
+    test.skip(!staged, 'every order in the refund pool has already been refunded on this API')
+
+    const api = await (await request.get(`/api/tickets/${threadId}/history`)).json()
+    expect(api.count).toBeGreaterThan(0)
+
+    await page.goto(`/#/tickets/${threadId}`)
+    await expect(page.getByRole('heading', { name: 'Workflow history' })).toBeVisible({ timeout: 20000 })
+    // The last checkpoint of a parked thread is waiting on the gate, and the
+    // page says so rather than showing an end of turn.
+    await expect(page.getByText(/checkpoints the graph wrote/i)).toBeVisible()
+    await expect(page.getByText('approval_gate').first()).toBeVisible()
+  })
+})

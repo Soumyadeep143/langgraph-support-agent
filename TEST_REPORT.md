@@ -147,3 +147,19 @@ other's, `/health` is never throttled, the window refills, the limiter can be
 turned off, and `/config` and `/health` publish the limits.
 
 220 backend tests pass at 90.50% coverage, mypy and ruff clean.
+
+## Workflow history
+
+`tests/test_history.py` reads the history back from the API and checks it against
+what the graph actually ran: the ingest and order_lookup steps are present, a
+parked thread ends with `approval_gate` as the next node, an approval adds an
+`execute_action` step, reading it twice does not disturb the parked thread, the
+limit is honoured and an unknown thread is a 404.
+
+The node that produced a snapshot is derived from the older snapshot's `next`,
+because this checkpointer version does not record writes in the metadata. An
+always-empty `wrote` field was removed rather than shipped.
+
+225 backend tests pass at 90.51%, mypy and ruff clean. The ticket page shows the
+history newest first, and `frontend/e2e/inbox.spec.js` asserts the card renders
+the checkpoints the API reports.

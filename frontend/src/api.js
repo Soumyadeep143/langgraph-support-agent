@@ -168,6 +168,8 @@ export const api = {
   approvalQueue: ({ limit = 50, overdueOnly = false } = {}) =>
     request(`/queue/approvals?limit=${limit}&overdue_only=${overdueOnly}`, { timeout: 30000 }),
   metrics: () => request('/metrics', { timeout: 30000 }),
+  history: (threadId, limit = 100) =>
+    request(`/tickets/${encodeURIComponent(threadId)}/history?limit=${limit}`, { timeout: 30000 }),
   submitTicket: (payload) => request('/tickets', { method: 'POST', body: payload, timeout: 60000 }),
   decide: (threadId, payload) =>
     request(`/tickets/${encodeURIComponent(threadId)}/approval`, {

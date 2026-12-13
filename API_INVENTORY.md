@@ -43,6 +43,7 @@ writes a record the service owns; none of them is computed in the browser.
 | `/tickets/{id}/comments` | POST | reviewer or above | add a comment, or a `decision_reason` |
 | `/queue/approvals` | GET | anyone | threads parked at the gate, longest wait first, with the staged amount and the SLA flag |
 | `/metrics` | GET | anyone | thread counts, decision counts by operator, tool calls and failures, comment count, each with the window it was counted over |
+| `/tickets/{id}/history` | GET | anyone | the checkpointer's own state history for the thread: step, the node that produced it, what runs next, when, and the checkpoint id |
 
 Roles are a ladder: `viewer` reads, `reviewer` assigns and comments, `approver`
 also decides, `admin` also manages. A role can do everything below it. A viewer
