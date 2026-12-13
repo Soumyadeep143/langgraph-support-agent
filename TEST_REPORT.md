@@ -80,6 +80,31 @@ Run in both a 1440x900 desktop and a Pixel 7 profile.
 ```
 mobile profile, simulated throttling, https://langgraph-support-agent.vercel.app
 performance 91 | accessibility 100 | best-practices 100 | seo 100
+
+### Layout stability re-measured (after the fix)
+
+Measured in the real page with a `layout-shift` PerformanceObserver
+(`frontend/scripts/cls-check.mjs`), 4 s of observation after load, local build
+served by `vite preview` against the local API:
+
+| viewport | route | CLS |
+| --- | --- | --- |
+| 1440x900 | `/#/overview` | 0.0151 |
+| 1440x900 | `/#/queue` | 0.0022 |
+| 1440x900 | `/#/tickets/{id}` | 0.0009 (was 0.4088) |
+| 1440x900 | `/#/system` | 0.0025 |
+| 390x844 | `/#/overview` | 0.0435 |
+| 390x844 | `/#/queue` | 0.0000 |
+| 390x844 | `/#/tickets/{id}` | 0.0000 (was 0.6746) |
+| 390x844 | `/#/system` | 0.0000 |
+
+The ticket route was the real offender, and it was worse than the 0.163 the
+first audit caught: the waiting-for-a-decision panel was inserted above the
+rest of the page when the first fetch resolved, shoving everything down. The
+fix is one placeholder card that is removed in the same commit that inserts
+the real body, so nothing already on screen moves. Font fallback metrics and
+the reserved banner slot from the earlier pass stay in place.
+
 LCP 2.0 s | CLS 0.163 | TBT 120 ms
 ```
 

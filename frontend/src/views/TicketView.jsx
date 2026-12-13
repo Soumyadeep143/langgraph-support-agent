@@ -248,6 +248,18 @@ export default function TicketView({ threadId, spec, onBack, notify, onChanged }
         )}
       </header>
 
+      {loading && !summary ? (
+        /* One placeholder card while the first fetch is in flight. It is removed
+           in the same commit that inserts the real body, so nothing that was
+           already on screen moves: the waiting panel used to shove the whole
+           page down when it arrived (CLS 0.41 measured). */
+        <Card>
+          <div className="card-body" aria-busy="true">
+            <SkeletonRows rows={7} height={26} />
+          </div>
+        </Card>
+      ) : (
+        <>
       {waking ? <ColdStartNotice what="The API" /> : null}
 
       {pending ? (
@@ -502,6 +514,8 @@ export default function TicketView({ threadId, spec, onBack, notify, onChanged }
           </Card>
         </aside>
       </div>
+        </>
+      )}
     </div>
   )
 }

@@ -60,7 +60,7 @@ target - MISSING absent - BLOCKED needs credentials or a decision - N/A not need
 | Lighthouse best practices | 100 | 95 | PASS |
 | Lighthouse SEO | 100 | 90 | PASS |
 | LCP | 2.0 s | - | PASS |
-| CLS | 0.163 | <0.1 | FAIL - font swap on first paint plus the skeleton-to-content swap in the KPI row. Not fixed in this pass. |
+| CLS | 0.0009-0.0435 | <0.1 | PASS - re-measured per route after the fix; the ticket route was 0.41 before it. See TEST_REPORT.md. |
 | TBT | 120 ms | - | PASS |
 | JS bundle | 383.8 kB / 123.6 kB gzip; Workflow and System are separate chunks (6.8 / 6.2 kB) | - | PASS |
 
