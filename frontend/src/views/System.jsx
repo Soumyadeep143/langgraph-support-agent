@@ -1,6 +1,7 @@
 import React from 'react'
 import { API_BASE, UPSTREAM, api } from '../api.js'
 import Icon from '../components/icons.jsx'
+import AccountsPanel from '../components/AccountsPanel.jsx'
 import { Badge, Banner, Button, Card, CardHeader, CopyButton, ErrorState, KeyValue, SkeletonRows } from '../components/ui.jsx'
 import { useAsync } from '../lib/hooks.js'
 
@@ -14,7 +15,7 @@ const ENDPOINTS = [
   ['POST', '/tickets/{thread_id}/approval', 'approve or reject the staged action'],
 ]
 
-export default function System({ health, refreshHealth }) {
+export default function System({ health, refreshHealth, isAdmin = false, notify }) {
   const tools = useAsync(() => api.tools(), [])
   const deployment = useAsync(() => api.deploymentConfig(), [])
 
@@ -234,7 +235,9 @@ export default function System({ health, refreshHealth }) {
         </div>
       </Card>
 
-      <Card>
+      {isAdmin ? <AccountsPanel notify={notify} /> : null}
+
+          <Card>
         <CardHeader
           title="What this doesn't do yet"
           subtitle="Stated here, in the place you would look, rather than discovered later"

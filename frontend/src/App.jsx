@@ -271,7 +271,12 @@ export default function App() {
                     </Suspense>
                   ) : route.name === 'system' ? (
                     <Suspense fallback={<ViewFallback />}>
-                      <System health={health.data} refreshHealth={health.reload} />
+                      <System
+                        health={health.data}
+                        refreshHealth={health.reload}
+                        isAdmin={session?.role === 'admin'}
+                        notify={notify}
+                      />
                     </Suspense>
                   ) : (
                     <Overview

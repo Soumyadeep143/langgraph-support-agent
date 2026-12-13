@@ -44,6 +44,18 @@ async function loadConfig() {
 
 async function request(path, { method = 'GET', body, timeout = 45000, headers = {} } = {}) {
   const finalHeaders = { ...(body ? { 'Content-Type': 'application/json' } : {}), ...headers }
+  // The signed-in session and the operator token go on every request, reads
+  // included: an admin-only list is a GET, and a read that silently forgets who
+  // is asking answers 401 to a signed-in admin.
+  const stored = window.localStorage.getItem('support-agent.session')
+  if (stored) {
+    try {
+      const session = JSON.parse(stored)
+      if (session?.token) finalHeaders['Authorization'] = `Bearer ${session.token}`
+    } catch {
+      /* a corrupt session is simply not sent */
+    }
+  }
   if (method !== 'GET') {
     try {
       const config = await loadConfig()
@@ -52,15 +64,6 @@ async function request(path, { method = 'GET', body, timeout = 45000, headers = 
       // this public demo /config serves one so a visitor can try the gate; a
       // private deployment does not, and the API answers 401 without it.
       if (config?.operator_token) finalHeaders['X-Operator-Token'] = config.operator_token
-      const stored = window.localStorage.getItem('support-agent.session')
-      if (stored) {
-        try {
-          const session = JSON.parse(stored)
-          if (session?.token) finalHeaders['Authorization'] = `Bearer ${session.token}`
-        } catch {
-          /* a corrupt session is simply not sent */
-        }
-      }
     } catch {
       /* the request itself will surface the failure */
     }
@@ -168,6 +171,25 @@ export const api = {
   approvalQueue: ({ limit = 50, overdueOnly = false } = {}) =>
     request(`/queue/approvals?limit=${limit}&overdue_only=${overdueOnly}`, { timeout: 30000 }),
   metrics: () => request('/metrics', { timeout: 30000 }),
+  // Admin account management. Every one of these needs the admin role; the API
+  // answers 403 for anyone else, and the console does not render the panel.
+  adminAccounts: () => request('/admin/accounts', { timeout: 30000 }),
+  createAccount: (payload) =>
+    request('/admin/accounts', { method: 'POST', body: payload, timeout: 30000 }),
+  updateAccount: (email, payload) =>
+    request(`/admin/accounts/${encodeURIComponent(email)}`, {
+      method: 'PATCH',
+      body: payload,
+      timeout: 30000,
+    }),
+  setAccountPassword: (email, password) =>
+    request(`/admin/accounts/${encodeURIComponent(email)}/password`, {
+      method: 'POST',
+      body: { password },
+      timeout: 30000,
+    }),
+  deleteAccount: (email) =>
+    request(`/admin/accounts/${encodeURIComponent(email)}`, { method: 'DELETE', timeout: 30000 }),
   history: (threadId, limit = 100) =>
     request(`/tickets/${encodeURIComponent(threadId)}/history?limit=${limit}`, { timeout: 30000 }),
   submitTicket: (payload) => request('/tickets', { method: 'POST', body: payload, timeout: 60000 }),

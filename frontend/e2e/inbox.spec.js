@@ -166,3 +166,65 @@ test.describe('workflow history', () => {
     await expect(page.getByText('approval_gate').first()).toBeVisible()
   })
 })
+
+test.describe('admin accounts', () => {
+  test('an admin can create an account, and the panel refuses to remove the last admin', async ({
+    page,
+    request,
+  }) => {
+    const config = await (await request.get('/api/config')).json()
+    test.skip(!config.accounts_enabled, 'this API has no accounts configured')
+
+    // Sign in the way the console does: the session the API issues, stored where
+    // the console reads it. The System page has no sign-in form of its own.
+    const session = await request.post('/api/auth/login', {
+      data: {
+        email: process.env.E2E_ADMIN_EMAIL || 'root@example.com',
+        password: process.env.E2E_ADMIN_PASSWORD || 'root-pass-1',
+      },
+    })
+    const token = (await session.json()).token
+    await page.addInitScript((value) => {
+      window.localStorage.setItem('support-agent.session', JSON.stringify(value))
+    }, { token, email: 'root@example.com', role: 'admin', name: 'Root Admin' })
+
+    await page.goto('/#/system')
+    await expect(page.getByRole('heading', { name: 'Accounts and roles' })).toBeVisible({ timeout: 20000 })
+
+    const email = `made-${stamp()}@example.com`
+    await page.getByLabel('Email for the new account').fill(email)
+    await page.getByLabel('Display name for the new account').fill('Made By E2E')
+    await page.getByLabel('Role for the new account').selectOption('reviewer')
+    await page.getByLabel('Password for the new account').fill('a long enough password')
+    await page.getByRole('button', { name: 'Create account' }).click()
+
+    await expect(page.getByText(email)).toBeVisible({ timeout: 20000 })
+
+    // The API agrees, and it never returns a hash.
+    const listed = await (await request.get('/api/admin/accounts', {
+      headers: { Authorization: `Bearer ${await adminToken(request)}` },
+    })).json()
+    const created = listed.accounts.find((row) => row.email === email)
+    expect(created.role).toBe('reviewer')
+    expect(JSON.stringify(listed)).not.toContain('scrypt$')
+
+    // The last admin cannot be removed. The API is the guarantee, so the test
+    // asks the API: the panel's disabled button is a convenience on top of it.
+    const refused = await request.delete('/api/admin/accounts/root@example.com', {
+      // Both gates: the demo token every mutating route needs, and the session.
+      headers: { 'X-Demo-Token': TOKEN, Authorization: `Bearer ${await adminToken(request)}` },
+    })
+    expect(refused.status()).toBe(409)
+    expect(['last_admin', 'account_from_environment']).toContain((await refused.json()).detail.code)
+  })
+})
+
+async function adminToken(request) {
+  const response = await request.post('/api/auth/login', {
+    data: {
+      email: process.env.E2E_ADMIN_EMAIL || 'root@example.com',
+      password: process.env.E2E_ADMIN_PASSWORD || 'root-pass-1',
+    },
+  })
+  return (await response.json()).token
+}
