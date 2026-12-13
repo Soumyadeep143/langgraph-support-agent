@@ -270,7 +270,7 @@ export default function Overview({ tickets, loading, error, health, onOpenTicket
               }
             />
             <div className="card-body">
-              <div className="kv">
+              <dl className="kv">
                 <dt>API</dt>
                 <dd className="mono tiny">
                   {health ? `${health.status} · v${health.version}` : 'checking…'}
@@ -295,7 +295,7 @@ export default function Overview({ tickets, loading, error, health, onOpenTicket
                 <dd className="mono tiny">{health?.checkpointer || '—'}</dd>
                 <dt>Tools</dt>
                 <dd className="tiny muted">{health?.tools?.join(', ') || '—'}</dd>
-              </div>
+              </dl>
             </div>
           </Card>
         </>

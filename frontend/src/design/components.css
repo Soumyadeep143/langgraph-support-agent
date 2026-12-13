@@ -855,3 +855,10 @@
   border-radius: 3px;
   flex: none;
 }
+
+.state-title {
+  font-size: var(--fs-14);
+  font-weight: 600;
+  color: var(--text);
+  letter-spacing: -0.008em;
+}

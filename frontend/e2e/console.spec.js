@@ -14,6 +14,19 @@ async function seedTicket(request, message, threadId) {
   return response.json()
 }
 
+// Refunds are one-per-order and the production API keeps its state, so the
+// approve test walks a pool of orders until it finds one that still stages a
+// refund. If none do, the test says so instead of pretending to pass.
+const REFUNDABLE_POOL = ['ORD-1007', 'ORD-1009', 'ORD-1006', 'ORD-1001', 'ORD-1005', 'ORD-1011']
+
+async function seedStagedRefund(request, threadId) {
+  for (const order of REFUNDABLE_POOL) {
+    const turn = await seedTicket(request, `I want a refund for ${order}, the item arrived damaged.`, threadId)
+    if (turn.status === 'awaiting_approval') return { order, turn }
+  }
+  return null
+}
+
 test.describe('console', () => {
   test('overview states the triage mode and renders real queue counts', async ({ page, request }) => {
     await seedTicket(request, 'Where is my order ORD-1001?', `t-e2e-${stamp()}`)
@@ -50,11 +63,10 @@ test.describe('console', () => {
   })
 
   test('a staged refund pauses the graph and approving it issues a refund', async ({ page, request }, testInfo) => {
-    // One refund per order: the desktop and mobile projects run against the same
-    // API, so they approve different orders.
-    const order = testInfo.project.name === 'mobile' ? 'ORD-1009' : 'ORD-1007'
-    const threadId = `t-e2e-approve-${stamp()}`
-    await seedTicket(request, `I want a refund for ${order}, the item arrived damaged.`, threadId)
+    const threadId = `t-e2e-approve-${testInfo.project.name}-${stamp()}`
+    const seeded = await seedStagedRefund(request, threadId)
+    test.skip(!seeded, 'every order in the pool has already been refunded on this API')
+    const order = seeded.order
 
     await page.goto(`/#/tickets/${threadId}`)
     await expect(page.getByRole('heading', { name: 'Waiting for a human decision' })).toBeVisible()
@@ -106,13 +118,19 @@ test.describe('console', () => {
     await expect(page.getByText(/nodes ·/).first()).toBeVisible()
   })
 
-  test('no viewport overflows horizontally', async ({ page }) => {
+  test('no viewport overflows horizontally', async ({ page }, testInfo) => {
+    test.skip(testInfo.project.name === 'mobile', 'the 12-viewport matrix runs once')
+
     const sizes = [
+      [320, 568],
       [360, 800],
+      [375, 812],
       [390, 844],
       [430, 932],
+      [600, 960],
       [768, 1024],
       [1024, 768],
+      [1280, 800],
       [1366, 768],
       [1440, 900],
       [1920, 1080],

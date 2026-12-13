@@ -102,7 +102,7 @@ export function EmptyState({ icon = 'layers', title, children, action }) {
       <div className="empty-icon">
         <Icon name={icon} size={18} />
       </div>
-      <h4>{title}</h4>
+      <p className="state-title">{title}</p>
       {children ? <p>{children}</p> : null}
       {action}
     </div>
@@ -115,7 +115,7 @@ export function ErrorState({ title = 'Something went wrong', message, code, onRe
       <div className="error-icon">
         <Icon name="alert" size={18} />
       </div>
-      <h4>{title}</h4>
+      <p className="state-title">{title}</p>
       {message ? <p>{message}</p> : null}
       {code ? <Badge tone="danger" mono>{code}</Badge> : null}
       {onRetry ? (
