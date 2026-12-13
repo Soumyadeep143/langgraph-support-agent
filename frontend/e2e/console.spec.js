@@ -112,6 +112,32 @@ test.describe('console', () => {
     expect(state.action_result).toBeFalsy()
   })
 
+  test('handing a stuck approval to a person does not decide it', async ({ page, request }, testInfo) => {
+    const threadId = `t-e2e-esc-${stamp()}`
+    const seeded = await seedStagedRefund(request, threadId)
+    test.skip(!seeded, 'no order in the pool still stages a refund, so there is nothing to hand off')
+    testInfo.annotations.push({ type: 'order', description: seeded.order })
+
+    await page.goto(`/#/tickets/${threadId}`)
+
+    const handOff = page.getByRole('button', { name: /hand this to a person/i })
+    await expect(handOff).toBeVisible()
+    await handOff.click()
+
+    await expect(page.getByText(/handed off/i).first()).toBeVisible()
+
+    // The hand-off must not decide anything: the thread is still waiting, and
+    // the escalation is a record in the audit log, not an approval.
+    const after = await (await request.get(`/api/tickets/${threadId}`)).json()
+    expect(after.status).toBe('awaiting_approval')
+    expect(after.pending_action?.order_id).toBe(seeded.order)
+    expect(after.escalation).toBeTruthy()
+
+    const audit = await (await request.get(`/api/audit?thread_id=${threadId}`)).json()
+    expect(audit.rows.some((row) => row.event === 'approval_escalated')).toBeTruthy()
+    expect(audit.rows.some((row) => row.event === 'approval_decision')).toBeFalsy()
+  })
+
   test('the trace shows the nodes the graph visited, with timings', async ({ page, request }) => {
     const threadId = `t-e2e-trace-${stamp()}`
     const turn = await seedTicket(request, 'I want a refund for ORD-1007, the lamp arrived damaged.', threadId)
