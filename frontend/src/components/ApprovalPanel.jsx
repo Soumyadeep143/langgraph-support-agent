@@ -1,5 +1,7 @@
 import React, { useEffect, useState } from 'react'
 import { api } from '../api.js'
+import { useSession } from '../lib/session.js'
+import SignIn from './SignIn.jsx'
 import Icon from './icons.jsx'
 import { Badge, Banner, Button } from './ui.jsx'
 import { label, money, shortDateTime } from '../lib/format.js'
@@ -55,6 +57,9 @@ export default function ApprovalPanel({
     }
   }, [])
   const isDemoOpen = demoOpen || Boolean(deployment?.demo_open_approvals)
+  const accountsEnabled = Boolean(deployment?.accounts_enabled)
+  const { session, signIn, signOut } = useSession()
+  const needsIdentity = accountsEnabled && !session
   const operatorName = operator || deployment?.operator_name || null
 
   if (!pending) return null
@@ -162,6 +167,24 @@ export default function ApprovalPanel({
           </label>
         </div>
 
+        {needsIdentity ? (
+          <div className="stack" style={{ gap: 10 }}>
+            <SignIn
+              onSignedIn={signIn}
+              notice="This deployment has operator accounts, so approving needs a signed-in operator. Your role decides what you can do: a viewer can read but not decide."
+            />
+          </div>
+        ) : null}
+
+        {session ? (
+          <p className="tiny muted" style={{ margin: 0 }}>
+            Signed in as <strong>{session.name}</strong> ({session.role}).{' '}
+            <button type="button" className="linkish" onClick={signOut}>
+              Sign out
+            </button>
+          </p>
+        ) : null}
+
         {isDemoOpen ? (
           <p className="tiny muted" style={{ margin: 0 }}>
             <strong>
@@ -179,7 +202,7 @@ export default function ApprovalPanel({
             size="lg"
             icon={deciding ? undefined : 'check'}
             onClick={() => onDecide('approved', approver.trim() || null, note.trim() || null)}
-            disabled={deciding}
+            disabled={deciding || needsIdentity}
           >
             {deciding ? 'Resuming the graph…' : 'Approve and execute'}
           </Button>
@@ -188,7 +211,7 @@ export default function ApprovalPanel({
             size="lg"
             icon="x"
             onClick={() => onDecide('rejected', approver.trim() || null, note.trim() || null)}
-            disabled={deciding}
+            disabled={deciding || needsIdentity}
           >
             Reject
           </Button>

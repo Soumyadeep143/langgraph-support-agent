@@ -52,6 +52,15 @@ async function request(path, { method = 'GET', body, timeout = 45000, headers = 
       // this public demo /config serves one so a visitor can try the gate; a
       // private deployment does not, and the API answers 401 without it.
       if (config?.operator_token) finalHeaders['X-Operator-Token'] = config.operator_token
+      const stored = window.localStorage.getItem('support-agent.session')
+      if (stored) {
+        try {
+          const session = JSON.parse(stored)
+          if (session?.token) finalHeaders['Authorization'] = `Bearer ${session.token}`
+        } catch {
+          /* a corrupt session is simply not sent */
+        }
+      }
     } catch {
       /* the request itself will surface the failure */
     }
@@ -122,6 +131,8 @@ function newIdempotencyKey() {
 export const api = {
   health: () => request('/health', { timeout: 30000 }),
   config: () => loadConfig(),
+  login: (email, password) =>
+    request('/auth/login', { method: 'POST', body: { email, password }, timeout: 20000 }),
   deploymentConfig: () => loadConfig(),
   tools: () => request('/tools'),
   graph: () => request('/graph'),

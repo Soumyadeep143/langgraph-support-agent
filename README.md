@@ -212,6 +212,12 @@ elapsed), and a genuinely empty queue (one panel saying the service answered and
 holds nothing, with the first-ticket action). `frontend/e2e/states.spec.js`
 forces all three in the browser instead of describing them.
 
+When the deployment has operator accounts (`SUPPORT_AGENT_ACCOUNTS`), the approval
+panel asks the operator to sign in and the decision buttons stay inert until they do.
+The session is a signed token from `POST /auth/login`; the role it carries decides
+what it may do, and a viewer can read but not decide. With no accounts configured the
+panel falls back to the shared operator token and says so.
+
 An approval that sits past its SLA says so, with the real age: `GET /tickets`
 returns `pending_age_seconds` and `overdue` against `SUPPORT_AGENT_APPROVAL_SLA_MINUTES`
 (default 30). "Hand this to a person" records a hand-off through

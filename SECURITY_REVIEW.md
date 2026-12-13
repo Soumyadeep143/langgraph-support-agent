@@ -8,7 +8,7 @@ Measured against the deployed build, not asserted. Date: 14 December 2026.
 | --- | --- | --- |
 | Write gate | `X-Demo-Token` on `POST /tickets`, `/approval` and `/escalate` | `tests/test_approval_safety.py`, live 401 without it |
 | Permission before an approval | `Authorization: Bearer <session>` from `POST /auth/login`, or `X-Operator-Token` resolved to a role (viewer/approver/admin) | 401 with no token, 403 for a viewer session or token, live row records the operator from the token |
-| Named identities | Accounts with scrypt password hashes and HMAC-signed stateless sessions | `tests/test_accounts.py`: login, wrong password, tampered and expired tokens, viewer refused, removing the account invalidates its sessions |
+| Named identities | Accounts with scrypt password hashes and HMAC-signed stateless sessions, with a sign-in form in the approval panel | `tests/test_accounts.py`: login, wrong password, tampered and expired tokens, viewer refused, removing the account invalidates its sessions |
 | Identity in the audit row | Taken from the token, not the request body | `test_the_audit_row_names_the_token_holder_not_the_typed_name` |
 | One decision per thread | Per-thread lock plus an idempotency key | `test_two_simultaneous_decisions_serialise_on_the_thread`, 409 shape test |
 | Irreversible tool is unreachable except through the gate | `execute_action` is the only caller and is only reachable from `approval_gate` | `test_execute_action_is_only_reachable_through_the_gate` |
