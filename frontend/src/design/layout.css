@@ -14,6 +14,8 @@
   position: sticky;
   top: 0;
   height: 100dvh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
   flex-direction: column;
   gap: var(--sp-4);
   padding: var(--sp-4) var(--sp-3);
@@ -145,6 +147,7 @@
 
 .rail-footer {
   margin-top: auto;
+  flex: 0 0 auto;
   display: flex;
   flex-direction: column;
   gap: var(--sp-3);
@@ -530,5 +533,22 @@
 @media (min-width: 1600px) {
   .content {
     padding: var(--sp-7) var(--sp-8);
+  }
+}
+
+/* Short laptop viewports: tighten the rail so the footer text is never cut. */
+@media (max-height: 900px) {
+  .rail {
+    gap: var(--sp-3);
+    padding-block: var(--sp-3);
+  }
+
+  .rail-brand {
+    padding-bottom: 6px;
+  }
+
+  .rail-card {
+    gap: 5px;
+    padding: var(--sp-2) var(--sp-3);
   }
 }
