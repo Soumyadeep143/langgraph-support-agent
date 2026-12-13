@@ -163,3 +163,16 @@ always-empty `wrote` field was removed rather than shipped.
 225 backend tests pass at 90.51%, mypy and ruff clean. The ticket page shows the
 history newest first, and `frontend/e2e/inbox.spec.js` asserts the card renders
 the checkpoints the API reports.
+
+## Admin accounts
+
+`tests/test_admin_accounts.py` covers the whole surface: an account created here can
+sign in, its record is durable across a store reset, a role change applies to an
+existing session on the next request, a password reset lets only the new password in,
+disabling or deleting stops the sessions the account issued, the last admin cannot be
+removed or demoted, only an admin can manage accounts, a duplicate or weak account is
+refused, a bad email is refused, a malformed environment reads as no accounts, a
+store outage still leaves the environment's accounts working, the public list carries
+no secret, and every change lands in the audit log.
+
+242 backend tests pass at 90.27%, mypy and ruff clean.

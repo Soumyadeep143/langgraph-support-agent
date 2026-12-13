@@ -5,6 +5,11 @@
 Endpoints
     GET  /health                       provider, model, tools, checkpointer
     GET  /config                       the demo token the console sends on writes
+    GET  /admin/accounts               who can sign in (admin only)
+    POST /admin/accounts               create an account (admin only)
+    PATCH /admin/accounts/{email}      change a name, a role or disabled (admin only)
+    POST /admin/accounts/{email}/password  set a password (admin only)
+    DELETE /admin/accounts/{email}     remove an account (admin only)
     GET  /tools                        the tool registry with JSON schemas
     GET  /graph                        the compiled graph: nodes, edges, gate
     GET  /tickets                      the inbox: threads with filters, search and facets
@@ -403,6 +408,23 @@ def require_operator(request: Request, minimum: str = "reviewer") -> dict[str, s
     return {"name": entry.get("name", "operator"), "role": entry.get("role", "viewer")}
 
 
+class AccountIn(BaseModel):
+    email: str = Field(..., max_length=200)
+    name: str = Field(default="", max_length=120)
+    role: Literal["viewer", "reviewer", "approver", "admin"] = "viewer"
+    password: str = Field(..., min_length=accounts.MIN_PASSWORD_CHARS, max_length=400)
+
+
+class AccountPatch(BaseModel):
+    name: str | None = Field(default=None, max_length=120)
+    role: Literal["viewer", "reviewer", "approver", "admin"] | None = None
+    disabled: bool | None = None
+
+
+class PasswordIn(BaseModel):
+    password: str = Field(..., min_length=accounts.MIN_PASSWORD_CHARS, max_length=400)
+
+
 class SessionIn(BaseModel):
     email: str
     password: str
@@ -457,6 +479,92 @@ def auth_me(request: Request) -> dict[str, Any]:
         "role": session["role"],
         "exp": session["exp"],
     }
+
+
+def _account_error(exc: accounts.AccountError) -> HTTPException:
+    return HTTPException(
+        status_code=exc.status, detail={"code": exc.code, "message": str(exc)}
+    )
+
+
+@app.get("/admin/accounts")
+def list_accounts_route(request: Request) -> dict[str, Any]:
+    """Who can sign in here. Admin only, and never a hash or a password."""
+    operator = require_operator(request, "admin")
+    rows = accounts.list_public_accounts()
+    return {
+        "count": len(rows),
+        "accounts": rows,
+        "operator": operator["name"],
+        "note": (
+            "Accounts declared in SUPPORT_AGENT_ACCOUNTS are managed in the environment; "
+            "accounts created here are stored with the decisions and survive a redeploy."
+        ),
+    }
+
+
+@app.post("/admin/accounts", dependencies=[Depends(require_demo_token)])
+def create_account_route(payload: AccountIn, request: Request) -> dict[str, Any]:
+    operator = require_operator(request, "admin")
+    try:
+        row = accounts.create_account(
+            payload.email, payload.name, payload.role, payload.password, operator["name"]
+        )
+    except accounts.AccountError as exc:
+        raise _account_error(exc) from exc
+    return {
+        "account": {
+            "email": row.get("email"),
+            "name": row.get("name"),
+            "role": row.get("role"),
+            "disabled": bool(row.get("disabled")),
+        },
+        "operator": operator["name"],
+    }
+
+
+@app.patch("/admin/accounts/{email}", dependencies=[Depends(require_demo_token)])
+def update_account_route(email: str, payload: AccountPatch, request: Request) -> dict[str, Any]:
+    operator = require_operator(request, "admin")
+    try:
+        row = accounts.update_account(
+            email,
+            name=payload.name,
+            role=payload.role,
+            disabled=payload.disabled,
+            by=operator["name"],
+        )
+    except accounts.AccountError as exc:
+        raise _account_error(exc) from exc
+    return {
+        "account": {
+            "email": row.get("email"),
+            "name": row.get("name"),
+            "role": row.get("role"),
+            "disabled": bool(row.get("disabled")),
+        },
+        "operator": operator["name"],
+    }
+
+
+@app.post("/admin/accounts/{email}/password", dependencies=[Depends(require_demo_token)])
+def set_password_route(email: str, payload: PasswordIn, request: Request) -> dict[str, Any]:
+    operator = require_operator(request, "admin")
+    try:
+        accounts.set_password(email, payload.password, operator["name"])
+    except accounts.AccountError as exc:
+        raise _account_error(exc) from exc
+    return {"email": email.lower(), "password_set": True, "operator": operator["name"]}
+
+
+@app.delete("/admin/accounts/{email}", dependencies=[Depends(require_demo_token)])
+def delete_account_route(email: str, request: Request) -> dict[str, Any]:
+    operator = require_operator(request, "admin")
+    try:
+        accounts.delete_account(email, operator["name"])
+    except accounts.AccountError as exc:
+        raise _account_error(exc) from exc
+    return {"email": email.lower(), "deleted": True, "operator": operator["name"]}
 
 
 @app.get("/health")
@@ -519,6 +627,12 @@ def config() -> dict[str, Any]:
             "POST /tickets",
             "POST /tickets/{thread_id}/approval",
             "POST /tickets/{thread_id}/escalate",
+            "PATCH /tickets/{thread_id}/case",
+            "POST /tickets/{thread_id}/comments",
+            "POST /admin/accounts",
+            "PATCH /admin/accounts/{email}",
+            "POST /admin/accounts/{email}/password",
+            "DELETE /admin/accounts/{email}",
         ],
         "note": (
             "Demo gate, not authentication: it refuses a request that does not carry "

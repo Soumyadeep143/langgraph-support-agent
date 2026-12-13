@@ -55,3 +55,27 @@ audit log (`case_records`, `case_comments` in Postgres; `cases.json` and
 `comments.jsonl` with the file store), so they survive a redeploy the same way
 decisions do. A decision's reason is kept as a `decision_reason` comment, and an
 assignment writes a `case_assigned` row to the audit log.
+
+## Admin accounts
+
+Accounts used to come only from `SUPPORT_AGENT_ACCOUNTS`, so a role change meant a
+redeploy. These routes let an admin manage them at runtime. Every one requires the
+`admin` role, and every change is written to the audit log.
+
+| Route | Method | What it does |
+| --- | --- | --- |
+| `/admin/accounts` | GET | who can sign in: email, name, role, disabled, and whether the account came from the environment or was created here. Never a hash, never a password |
+| `/admin/accounts` | POST | create an account with a name, a role and a password of at least 12 characters |
+| `/admin/accounts/{email}` | PATCH | change the name, the role, or `disabled` |
+| `/admin/accounts/{email}/password` | POST | set a new password |
+| `/admin/accounts/{email}` | DELETE | remove the account, which invalidates every session it issued |
+
+Two refusals matter. The last admin cannot be removed or demoted: an account system
+that can lock everyone out of itself is a defect, not a permission. And an account
+declared in `SUPPORT_AGENT_ACCOUNTS` is changed in the environment, not here, so the
+declaration stays the baseline instead of being silently shadowed.
+
+A session is a pointer to the account, not a copy of its permissions: the role is
+re-read on every request, so a demotion or a disable takes effect immediately and an
+old token cannot outlive it. Stored accounts live in the same decision store as the
+audit log (`operator_accounts` in Postgres, `accounts.json` with the file store).

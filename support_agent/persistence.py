@@ -32,6 +32,7 @@ AUDIT_TABLE = "decision_audit"
 ESCALATION_TABLE = "decision_escalations"
 CASE_TABLE = "case_records"
 COMMENT_TABLE = "case_comments"
+ACCOUNT_TABLE = "operator_accounts"
 
 
 def _now() -> str:
@@ -64,6 +65,12 @@ class DecisionStore(Protocol):
     def read_comments(
         self, thread_id: str | None = None, limit: int = 200
     ) -> list[dict[str, Any]]: ...
+
+    def upsert_account(self, email: str, fields: dict[str, Any], by: str) -> dict[str, Any]: ...
+
+    def list_accounts(self) -> dict[str, dict[str, Any]]: ...
+
+    def delete_account(self, email: str) -> bool: ...
 
 
 class FileDecisionStore:
@@ -185,6 +192,49 @@ class FileDecisionStore:
             handle.flush()
         return written
 
+    @property
+    def account_path(self) -> Path:
+        return self._dir / "accounts.json"
+
+    def _read_accounts(self) -> dict[str, dict[str, Any]]:
+        path = self.account_path
+        if not path.exists():
+            return {}
+        try:
+            return json.loads(path.read_text(encoding="utf-8")) or {}
+        except (OSError, json.JSONDecodeError):
+            return {}
+
+    def upsert_account(self, email: str, fields: dict[str, Any], by: str) -> dict[str, Any]:
+        with self._lock:
+            data = self._read_accounts()
+            row = {
+                **data.get(email, {}),
+                **fields,
+                "email": email,
+                "updated_at": _now(),
+                "updated_by": by,
+            }
+            data[email] = row
+            path = self.account_path
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(json.dumps(data, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+        return row
+
+    def list_accounts(self) -> dict[str, dict[str, Any]]:
+        return self._read_accounts()
+
+    def delete_account(self, email: str) -> bool:
+        with self._lock:
+            data = self._read_accounts()
+            if email not in data:
+                return False
+            data.pop(email)
+            path = self.account_path
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(json.dumps(data, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+            return True
+
     def read_comments(
         self, thread_id: str | None = None, limit: int = 200
     ) -> list[dict[str, Any]]:
@@ -290,6 +340,19 @@ class PostgresDecisionStore:
                     role text NOT NULL,
                     kind text NOT NULL,
                     body text NOT NULL
+                )
+                """
+            )
+            connection.execute(
+                f"""
+                CREATE TABLE IF NOT EXISTS {ACCOUNT_TABLE} (
+                    email text PRIMARY KEY,
+                    name text NOT NULL,
+                    role text NOT NULL,
+                    password_hash text NOT NULL,
+                    disabled boolean NOT NULL DEFAULT false,
+                    updated_at timestamptz NOT NULL,
+                    updated_by text NOT NULL
                 )
                 """
             )
@@ -423,6 +486,49 @@ class PostgresDecisionStore:
         return [_comment_row(row) for row in rows]
 
 
+    def upsert_account(self, email: str, fields: dict[str, Any], by: str) -> dict[str, Any]:
+        at = _now()
+        with self._lock, self._connect() as connection:
+            connection.execute(
+                f"""
+                INSERT INTO {ACCOUNT_TABLE}
+                    (email, name, role, password_hash, disabled, updated_at, updated_by)
+                VALUES (%s, %s, %s, %s, %s, %s, %s)
+                ON CONFLICT (email) DO UPDATE SET
+                    name = EXCLUDED.name,
+                    role = EXCLUDED.role,
+                    password_hash = EXCLUDED.password_hash,
+                    disabled = EXCLUDED.disabled,
+                    updated_at = EXCLUDED.updated_at,
+                    updated_by = EXCLUDED.updated_by
+                """,
+                (
+                    email,
+                    fields.get("name") or email,
+                    fields.get("role") or "viewer",
+                    fields.get("password_hash") or "",
+                    bool(fields.get("disabled")),
+                    at,
+                    by,
+                ),
+            )
+        return self.list_accounts().get(email, {})
+
+    def list_accounts(self) -> dict[str, dict[str, Any]]:
+        with self._connect() as connection:
+            rows = connection.execute(
+                f"SELECT email, name, role, password_hash, disabled, updated_at, updated_by "
+                f"FROM {ACCOUNT_TABLE}"
+            ).fetchall()
+        return {row["email"]: _account_row(row) for row in rows}
+
+    def delete_account(self, email: str) -> bool:
+        with self._lock, self._connect() as connection:
+            result = connection.execute(
+                f"DELETE FROM {ACCOUNT_TABLE} WHERE email = %s", (email,)
+            )
+            return bool(result.rowcount)
+
 def _escalation_row(row: dict[str, Any]) -> dict[str, Any]:
     at = row["at"]
     return {
@@ -430,6 +536,17 @@ def _escalation_row(row: dict[str, Any]) -> dict[str, Any]:
         "reason": row["reason"],
         "by": row["handled_by"],
         "at": at.isoformat(timespec="seconds") if hasattr(at, "isoformat") else str(at),
+    }
+def _account_row(row: dict[str, Any]) -> dict[str, Any]:
+    at = row["updated_at"]
+    return {
+        "email": row["email"],
+        "name": row["name"],
+        "role": row["role"],
+        "password_hash": row["password_hash"],
+        "disabled": bool(row["disabled"]),
+        "updated_at": at.isoformat(timespec="seconds") if hasattr(at, "isoformat") else str(at),
+        "updated_by": row["updated_by"],
     }
 
 
