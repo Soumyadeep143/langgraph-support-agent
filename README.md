@@ -330,9 +330,10 @@ number; `support_agent/__main__.py` is the only omission, and it exists to make
 `python -m support_agent` work.
 
 `scripts/smoke.py` catches the wiring problems unit tests cannot: it starts a real
-`uvicorn` process on a free port with a throwaway state directory, calls `/health`, posts a
-refund ticket, confirms it is staged and not executed, approves it, confirms the refund was
-issued, and confirms a second approval returns 409.
+`uvicorn` process on a free port with a throwaway state directory, calls `/health`, confirms
+an unauthenticated write is refused (401), posts a refund ticket with the demo token the way
+the console does, confirms it is staged and not executed, approves it, confirms the refund
+was issued, and confirms a second approval returns 409. Six checks, all passing.
 
 ## Design decisions
 
