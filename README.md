@@ -204,6 +204,13 @@ dev server at the deployed API instead. In production the browser only calls
 `/api/*`, which `frontend/vercel.json` rewrites to the Render service, so no
 cross-origin request is made and the API needs no CORS middleware.
 
+An approval that sits past its SLA says so, with the real age: `GET /tickets`
+returns `pending_age_seconds` and `overdue` against `SUPPORT_AGENT_APPROVAL_SLA_MINUTES`
+(default 30). "Hand this to a person" records a hand-off through
+`POST /tickets/{thread_id}/escalate`, which writes an `approval_escalated` audit row and
+leaves the decision where it was: the thread is still `awaiting_approval` afterwards, so
+escalating hands work to a person without approving anything.
+
 When the service reports `llm_enabled: false`, the console says so in a banner
 and in the triage panel: the intent, urgency and confidence are real outputs of
 the deterministic rules in `triage.py`, not a language model's, and the UI never
@@ -292,8 +299,8 @@ Two cases encode judgement rather than keyword matching. `c27` is a refund reque
 Everything below runs offline with no key, and all of it passes on `main`.
 
 ```bash
-python -m pytest tests -q          # 116 tests, 92.6% coverage, floor 90%
-python -m mypy                     # strict, 30 files, no module exclusions
+python -m pytest tests -q          # 148 tests, 92.1% coverage, floor 90%
+python -m mypy                     # strict, 36 files, no module exclusions
 python -m ruff check .             # lint
 python -m ruff format --check .    # formatting
 python evals/run_evals.py          # 30-case eval suite
@@ -310,8 +317,12 @@ pre-commit run --all-files         # all of the above as one gate
 | `tests/test_api.py` | Health, tools, the ticket/approval round trip, 409 and 404 paths, lifespan shutdown |
 | `tests/test_cli.py` | Every CLI subcommand, JSON output, the approval hint, the chat loop, `serve` delegation |
 | `tests/test_llm.py` | Both LLM wire formats against a local stub server, and the degrade-to-stub path |
+| `tests/test_approval_safety.py` | The demo token on mutating routes, per-thread serialisation, and two decisions arriving at once |
+| `tests/test_console_api.py` | The console's read surface: queue, graph spec, node timings |
+| `tests/test_durability.py` | Checkpointer selection, Postgres when configured, SQLite as the fallback |
+| `tests/test_security_headers.py` | Every response carries nosniff, DENY framing, a referrer policy and HSTS |
 
-**Coverage is 92.6%** of `support_agent`, measured with `pytest-cov` and enforced at 90% in
+**Coverage is 92.1%** of `support_agent`, measured with `pytest-cov` and enforced at 90% in
 `pyproject.toml`. The uncovered lines are mostly failure branches that are hard to reach
 without a broken provider or a corrupt fixture: the LLM transport error paths, a few
 `KeyError` guards in the store, and two logging branches. Nothing is excluded to inflate the
@@ -347,7 +358,7 @@ issued, and confirms a second approval returns 409.
 - **Python 3.12 and the Docker image are untested here.** Everything in this repo was built and run on Python 3.10. The Dockerfile targets 3.12 and was not built in this environment, so treat the image as unverified until the first real `docker build` runs.
 - **No CI pipeline yet.** The repo ships every check a pipeline would run (ruff, mypy strict, pytest with a coverage floor, the eval suite, the smoke test) behind `make` targets and pre-commit, but the workflow file is not committed.
 - **The reply text is templated in stub mode.** Grounded in tool results and citing articles, but not a model. Set a key to see model-written replies over the same facts.
-- **Next features, in order of value:** a real ledger integration for credits, an approval UI with a queue instead of a CLI call, per-tenant policy files, and a replay tool that reruns a stored thread against a new graph version.
+- **Next features, in order of value:** a real ledger integration for credits, moving the audit log and escalation store off the container disk and into Postgres, real role separation behind accounts (today the demo token is public and labelled as such), per-tenant policy files, and a replay tool that reruns a stored thread against a new graph version.
 
 ## License
 

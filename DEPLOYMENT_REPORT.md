@@ -10,9 +10,23 @@
 Both deploy automatically from GitHub. No deploy was triggered by hand in this
 pass.
 
-## What was verified after the push
+## What was verified against the live service (13 Dec, 8pm)
 
-- `GET /health` on Render returns `status: ok`, version 1.0.0, provider `stub`,
+- `GET /health` returns `status: ok`, version 1.0.0, `checkpointer: PostgresSaver`,
+  `durable: true`, six tools, and the commit it was built from
+  (`commit: 0c5dfd4ed475`), so a live response names its own code.
+- `POST /tickets/{thread_id}/escalate` on the live API: 404 for an unknown
+  thread, 409 with `no_pending_approval` when nothing is waiting, 200 on a real
+  pending approval, and the thread is still `awaiting_approval` with the same
+  pending order afterwards. `GET /audit?thread_id=` then shows one
+  `approval_escalated` row and no `approval_decision` row.
+- Security headers on every live response: `x-content-type-options: nosniff`,
+  `x-frame-options: DENY`, `referrer-policy: no-referrer`,
+  `strict-transport-security: max-age=63072000; includeSubDomains`.
+
+## What was verified after the first push
+
+- `GET /health` on Render returned `status: ok`, version 1.0.0, provider `stub`,
   checkpointer `SqliteSaver`, six tools.
 - `GET /graph` on Render returns the 10 nodes and 16 edges the console draws.
 - `GET /tickets` on Render returns the queue (empty after the redeploy, which is
@@ -79,5 +93,11 @@ reached, so a silent fallback is visible rather than guessed at.
 - One instance, so no horizontal scaling. Per-thread serialisation is an
   in-process lock, which is correct for one instance and would need a Postgres
   advisory lock the moment a second one runs.
-- The customer-memory JSON and the audit log (when added) still live on the
-  container disk.
+- The customer-memory JSON, the audit log and the escalation store live on the
+  container disk, so a redeploy clears them. This is observed, not inferred: on
+  13 Dec a thread that had just written an `approval_escalated` row returned
+  `count: 0` from `GET /audit?thread_id=` after the next deploy. Moving both to
+  Postgres is the next piece of work, not a claim that they are durable.
+- The console's security headers (CSP, nosniff, referrer policy, DENY framing,
+  permissions policy) are in `frontend/vercel.json` and verified against the
+  built app locally, but they are only live once a Vercel deployment lands.
