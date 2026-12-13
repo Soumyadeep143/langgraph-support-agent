@@ -70,10 +70,16 @@ Run in both a 1440x900 desktop and a Pixel 7 profile.
 
 ## Lighthouse, measured on production after the accessibility fixes
 
+```
+mobile profile, simulated throttling, https://langgraph-support-agent.vercel.app
+performance 91 | accessibility 100 | best-practices 100 | seo 100
+LCP 2.0 s | CLS 0.163 | TBT 120 ms
+```
 
-
-CLS is the one miss (target under 0.1): font swap on first paint plus the
-skeleton-to-content swap in the KPI row.
+The first run scored accessibility 93: a definition list was rendered as a div
+and the empty/error states jumped from h1 to h4. Both were fixed and the score
+re-measured at 100. CLS is the one miss against a 0.1 target, from font swap on
+first paint and the skeleton-to-content swap in the KPI row.
 
 ## Known test gaps
 
