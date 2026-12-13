@@ -43,7 +43,11 @@ test('a genuinely empty queue says it is empty, and offers the first ticket', as
   await expect(page.getByRole('heading', { name: /can't reach/i })).toHaveCount(0)
 })
 
-test('retry after an outage reads the service again and shows real data', async ({ page }) => {
+test('retry after an outage reads the service again and shows real data', async ({ page, request }) => {
+  // Warm the free instance first, through the request fixture rather than the
+  // page, so this test measures the retry and not a 40 second cold start.
+  await request.get('/api/health', { timeout: 90000 }).catch(() => null)
+
   await page.route('**/api/**', (route) => route.abort('failed'))
   await page.goto(OVERVIEW)
   await expect(page.getByRole('heading', { name: /can't reach/i })).toBeVisible()
