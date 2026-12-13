@@ -53,6 +53,10 @@ class SupportState(TypedDict, total=False):
     response: str
     status: str
     trace: list[str]
+    # one entry per node that finished this turn: {node, started_at, duration_ms}.
+    # The graph wraps every node (see ``graph._timed``) so the console can show a
+    # real timeline with real durations instead of a guessed one.
+    node_events: list[dict[str, Any]]
 
 
 INTENTS = (

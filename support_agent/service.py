@@ -51,6 +51,7 @@ class TurnResult:
     escalation: dict[str, Any] | None = None
     kb_citations: list[str] = field(default_factory=list)
     trace: list[str] = field(default_factory=list)
+    node_events: list[dict[str, Any]] = field(default_factory=list)
 
     def as_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -105,6 +106,7 @@ class SupportAgent:
             escalation=values.get("escalation"),
             kb_citations=citations,
             trace=list(values.get("trace", [])),
+            node_events=list(values.get("node_events", [])),
         )
 
     @staticmethod
@@ -220,6 +222,7 @@ class SupportAgent:
         values = self._snapshot(thread_id)
         if not values:
             return {"thread_id": thread_id, "found": False}
+        pending = self.pending(thread_id) or {}
         return {
             "thread_id": thread_id,
             "found": True,
@@ -227,13 +230,86 @@ class SupportAgent:
             "status": values.get("status")
             or ("awaiting_approval" if self.pending(thread_id) else ""),
             "intent": values.get("intent"),
+            "confidence": values.get("confidence"),
+            "urgency": values.get("urgency"),
+            "triage_source": values.get("triage_source"),
             "order_id": values.get("order_id"),
             "customer_id": values.get("customer_id"),
-            "pending_action": (self.pending(thread_id) or {}).get("action"),
+            "customer_email": values.get("customer_email"),
+            "pending_action": pending.get("action"),
+            "pending_requested_at": pending.get("requested_at"),
             "approval": values.get("approval"),
+            "action_result": values.get("action_result"),
             "escalation": values.get("escalation"),
+            "response": values.get("response") or "",
+            "tools_called": [call["name"] for call in values.get("tool_calls", [])],
+            "tool_calls": list(values.get("tool_calls", [])),
+            "kb_citations": sorted(set(CITATION_RE.findall(values.get("response") or ""))),
+            "trace": list(values.get("trace", [])),
+            "node_events": list(values.get("node_events", [])),
             "history": self.history(thread_id),
         }
+
+    def list_threads(self, limit: int = 50, status: str | None = None) -> list[dict[str, Any]]:
+        """Threads the checkpointer knows about, newest first.
+
+        The checkpointer keeps one checkpoint per graph step, so this walks it
+        and keeps the first (newest) checkpoint per thread id, then reads each
+        thread's live state. ``status`` filters on the same values the API
+        reports, so the console's queue and its filters come from real state.
+        """
+        limit = max(1, min(int(limit or 50), 200))
+        newest: dict[str, str] = {}
+        for checkpoint_tuple in self.checkpointer.list(None):
+            config = getattr(checkpoint_tuple, "config", None) or {}
+            thread_id = (config.get("configurable") or {}).get("thread_id")
+            if not thread_id or thread_id in newest:
+                continue
+            checkpoint = getattr(checkpoint_tuple, "checkpoint", None) or {}
+            newest[thread_id] = str(checkpoint.get("ts") or "")
+            if len(newest) >= limit * 4:
+                break
+
+        rows: list[dict[str, Any]] = []
+        for thread_id, updated_at in newest.items():
+            summary = self.state_summary(thread_id)
+            if not summary.get("found"):
+                continue
+            history = summary.get("history") or []
+            last = history[-1] if history else {"role": "", "content": ""}
+            last_customer = next(
+                (turn for turn in reversed(history) if turn.get("role") == "customer"), None
+            )
+            pending = summary.get("pending_action") or {}
+            approval = summary.get("approval") or {}
+            rows.append(
+                {
+                    "thread_id": thread_id,
+                    "status": summary.get("status") or "unknown",
+                    "intent": summary.get("intent") or "",
+                    "turn": summary.get("turn"),
+                    "order_id": summary.get("order_id"),
+                    "customer_id": summary.get("customer_id"),
+                    "updated_at": updated_at,
+                    "turns": len(history) // 2 or (1 if history else 0),
+                    "last_role": last.get("role") or "",
+                    "last_message": str(last.get("content") or "")[:280],
+                    "customer_message": str((last_customer or {}).get("content") or "")[:280],
+                    "tools_called": summary.get("tools_called") or [],
+                    "pending_type": pending.get("type"),
+                    "pending_amount": pending.get("amount"),
+                    "pending_currency": pending.get("currency"),
+                    "pending_order_id": pending.get("order_id"),
+                    "pending_since": summary.get("pending_requested_at"),
+                    "approval_decision": approval.get("decision"),
+                    "escalated": bool(summary.get("escalation")),
+                }
+            )
+        if status:
+            wanted = {value.strip() for value in str(status).split(",") if value.strip()}
+            rows = [row for row in rows if row["status"] in wanted]
+        rows.sort(key=lambda row: row["updated_at"], reverse=True)
+        return rows[:limit]
 
 
 _default_agent: SupportAgent | None = None

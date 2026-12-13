@@ -62,6 +62,12 @@ async function request(path, { method = 'GET', body, timeout = 45000 } = {}) {
 export const api = {
   health: () => request('/health', { timeout: 30000 }),
   tools: () => request('/tools'),
+  graph: () => request('/graph'),
+  listTickets: ({ limit = 60, status = null } = {}) => {
+    const params = new URLSearchParams({ limit: String(limit) })
+    if (status) params.set('status', status)
+    return request(`/tickets?${params.toString()}`, { timeout: 30000 })
+  },
   submitTicket: (payload) => request('/tickets', { method: 'POST', body: payload, timeout: 60000 }),
   decide: (threadId, payload) =>
     request(`/tickets/${encodeURIComponent(threadId)}/approval`, { method: 'POST', body: payload, timeout: 60000 }),

@@ -1,16 +1,73 @@
-import React, { useEffect } from 'react'
+import React, { useEffect, useId, useRef } from 'react'
+import { AnimatePresence, motion } from 'motion/react'
 import Icon from './icons.jsx'
+import { useCountUp, useCopy, useMediaQuery, usePrefersReducedMotion } from '../lib/hooks.js'
+import { statusLabel, statusTone } from '../lib/format.js'
 
-export function Card({ children, className = '', ...rest }) {
-  return <section className={`card ${className}`} {...rest}>{children}</section>
+/* ------------------------------------------------------------------ button */
+export function Button({
+  children,
+  variant = 'default',
+  size = 'md',
+  icon,
+  iconRight,
+  className = '',
+  type = 'button',
+  ...rest
+}) {
+  const classes = ['btn']
+  if (variant !== 'default') classes.push(`btn-${variant}`)
+  if (size !== 'md') classes.push(`btn-${size}`)
+  if (className) classes.push(className)
+  return (
+    <button type={type} className={classes.join(' ')} {...rest}>
+      {icon ? <Icon name={icon} size={size === 'sm' ? 13 : 14} /> : null}
+      {children}
+      {iconRight ? <Icon name={iconRight} size={size === 'sm' ? 13 : 14} /> : null}
+    </button>
+  )
 }
 
-export function CardHeader({ title, subtitle, actions, icon }) {
+/* ------------------------------------------------------------------- badge */
+export function Badge({ children, tone = 'default', mono = false, title, className = '' }) {
+  const classes = ['badge']
+  if (tone !== 'default') classes.push(`badge-${tone}`)
+  if (mono) classes.push('badge-mono')
+  if (className) classes.push(className)
+  return (
+    <span className={classes.join(' ')} title={title}>
+      {children}
+    </span>
+  )
+}
+
+export function StatusBadge({ status }) {
+  return (
+    <Badge tone={statusTone(status)}>
+      <span className={`dot dot-${status === 'resolved' ? 'ok' : status === 'awaiting_approval' ? 'warn' : status === 'failed' ? 'error' : 'gate'}`} />
+      {statusLabel(status)}
+    </Badge>
+  )
+}
+
+/* -------------------------------------------------------------------- card */
+export function Card({ children, className = '', as = 'section', ...rest }) {
+  const Tag = as
+  return (
+    <Tag className={`card ${className}`.trim()} {...rest}>
+      {children}
+    </Tag>
+  )
+}
+
+export function CardHeader({ title, subtitle, actions, icon, id }) {
   return (
     <header className="card-header">
-      {icon ? <Icon name={icon} size={15} className="muted" /> : null}
-      <div className="stack" style={{ gap: 0, minWidth: 0 }}>
-        <h2 className="card-title">{title}</h2>
+      {icon ? <Icon name={icon} size={15} className="faint" /> : null}
+      <div className="stack" style={{ gap: 1, minWidth: 0 }}>
+        <h2 className="card-title" id={id}>
+          {title}
+        </h2>
         {subtitle ? <span className="card-subtitle">{subtitle}</span> : null}
       </div>
       {actions ? <div className="card-actions">{actions}</div> : null}
@@ -18,51 +75,33 @@ export function CardHeader({ title, subtitle, actions, icon }) {
   )
 }
 
-export function Stat({ label, value, foot, icon, spark }) {
+/* --------------------------------------------------------------------- kpi */
+export function Kpi({ label: kpiLabel, value, foot, tone = '', icon, loading = false }) {
+  const numeric = typeof value === 'number' && Number.isFinite(value)
+  const shown = useCountUp(numeric ? value : 0)
   return (
-    <div className="stat">
-      <span className="stat-label">{icon ? <Icon name={icon} size={13} /> : null}{label}</span>
-      <span className="stat-value">{value}</span>
-      {foot ? <span className="stat-foot">{foot}</span> : null}
-      {spark ? <div className="stat-spark">{spark}</div> : null}
+    <div className={`kpi ${tone ? `kpi-${tone}` : ''}`.trim()}>
+      <span className="kpi-label">
+        {icon ? <Icon name={icon} size={12} /> : null}
+        {kpiLabel}
+      </span>
+      {loading ? (
+        <div className="skeleton" style={{ height: 30, width: '55%' }} />
+      ) : (
+        <span className="kpi-value">{numeric ? Math.round(shown) : value}</span>
+      )}
+      {foot ? <span className="kpi-foot">{foot}</span> : null}
     </div>
   )
 }
 
-export function Badge({ children, tone = 'default', mono = false, title }) {
-  const cls = ['badge']
-  if (tone !== 'default') cls.push(`badge-${tone}`)
-  if (mono) cls.push('badge-mono')
-  return <span className={cls.join(' ')} title={title}>{children}</span>
-}
-
-export function Dot({ tone = 'ok' }) {
-  return <span className={`dot dot-${tone}`} />
-}
-
-export function StatusPill({ state, children }) {
-  const cls = state === 'ok' ? 'ok' : state === 'warn' ? 'warn' : state === 'error' ? 'error' : ''
-  return <span className={`status-pill ${cls}`}>{children}</span>
-}
-
-export function Skeleton({ width, height = 12, radius, style }) {
-  return <div className="skeleton" style={{ width, height, borderRadius: radius, ...style }} />
-}
-
-export function SkeletonRows({ rows = 4, height = 12 }) {
-  return (
-    <div className="stack" style={{ gap: 10 }}>
-      {Array.from({ length: rows }).map((_, index) => (
-        <Skeleton key={index} height={height} width={index === rows - 1 ? '62%' : '100%'} />
-      ))}
-    </div>
-  )
-}
-
+/* ------------------------------------------------------------------ states */
 export function EmptyState({ icon = 'layers', title, children, action }) {
   return (
     <div className="empty">
-      <div className="empty-icon"><Icon name={icon} size={18} /></div>
+      <div className="empty-icon">
+        <Icon name={icon} size={18} />
+      </div>
       <h4>{title}</h4>
       {children ? <p>{children}</p> : null}
       {action}
@@ -70,89 +109,255 @@ export function EmptyState({ icon = 'layers', title, children, action }) {
   )
 }
 
-export function ErrorState({ title = 'Something went wrong', message, onRetry, code }) {
+export function ErrorState({ title = 'Something went wrong', message, code, onRetry }) {
   return (
-    <div className="error-state">
-      <div className="error-icon"><Icon name="alert" size={18} /></div>
+    <div className="error-state" role="alert">
+      <div className="error-icon">
+        <Icon name="alert" size={18} />
+      </div>
       <h4>{title}</h4>
       {message ? <p>{message}</p> : null}
-      {code ? <span className="badge badge-danger badge-mono">{code}</span> : null}
+      {code ? <Badge tone="danger" mono>{code}</Badge> : null}
       {onRetry ? (
-        <button type="button" className="btn btn-sm" onClick={onRetry}>
-          <Icon name="refresh" size={13} /> Try again
-        </button>
+        <Button size="sm" icon="refresh" onClick={onRetry} style={{ marginTop: 8 }}>
+          Try again
+        </Button>
       ) : null}
     </div>
   )
 }
 
-export function Banner({ tone = 'info', icon = 'info', children }) {
+export function Skeleton({ width = '100%', height = 12, radius, style }) {
+  return <div className="skeleton" style={{ width, height, borderRadius: radius, ...style }} aria-hidden="true" />
+}
+
+export function SkeletonRows({ rows = 3, height = 14 }) {
   return (
-    <div className={`banner banner-${tone}`}>
+    <div className="stack" style={{ gap: 10 }} aria-hidden="true">
+      {Array.from({ length: rows }).map((_, index) => (
+        <Skeleton key={index} height={height} width={index === rows - 1 ? '62%' : '100%'} />
+      ))}
+    </div>
+  )
+}
+
+/* ------------------------------------------------------------------ banner */
+export function Banner({ tone = 'info', icon = 'info', children, ...rest }) {
+  return (
+    <div className={`banner banner-${tone}`} {...rest}>
       <Icon name={icon} size={15} />
       <div>{children}</div>
     </div>
   )
 }
 
+/* ------------------------------------------------------------------ toasts */
 export function Toasts({ items, onDismiss }) {
-  if (!items.length) return null
   return (
     <div className="toast-stack" role="status" aria-live="polite">
-      {items.map((toast) => (
-        <div key={toast.id} className={`toast ${toast.tone}`}>
-          <Icon name={toast.tone === 'error' ? 'alert' : 'check'} size={15} />
-          <div>{toast.message}</div>
-          <button type="button" className="toast-close" onClick={() => onDismiss(toast.id)} aria-label="Dismiss">
-            <Icon name="x" size={13} />
-          </button>
+      <AnimatePresence initial={false}>
+        {items.map((toast) => (
+          <motion.div
+            key={toast.id}
+            layout
+            initial={{ opacity: 0, y: 12, scale: 0.98 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: 8, scale: 0.98 }}
+            transition={{ duration: 0.18, ease: [0.2, 0.8, 0.2, 1] }}
+            className={`toast ${toast.tone === 'error' ? 'error' : ''}`.trim()}
+          >
+            <Icon name={toast.tone === 'error' ? 'alert' : 'check'} size={15} />
+            <div>{toast.message}</div>
+            <button type="button" className="toast-close" onClick={() => onDismiss(toast.id)} aria-label="Dismiss">
+              <Icon name="x" size={13} />
+            </button>
+          </motion.div>
+        ))}
+      </AnimatePresence>
+    </div>
+  )
+}
+
+/* ------------------------------------------------------------------- sheet */
+export function Sheet({ open, title, subtitle, onClose, children, footer, labelledBy }) {
+  const wide = useMediaQuery('(min-width: 861px)')
+  const reduced = usePrefersReducedMotion()
+  const panel = useRef(null)
+  const headingId = useId()
+
+  useEffect(() => {
+    if (!open) return undefined
+    const onKey = (event) => {
+      if (event.key === 'Escape') onClose()
+    }
+    document.addEventListener('keydown', onKey)
+    const previous = document.activeElement
+    panel.current?.focus()
+    document.body.style.overflow = 'hidden'
+    return () => {
+      document.removeEventListener('keydown', onKey)
+      document.body.style.overflow = ''
+      if (previous instanceof HTMLElement) previous.focus()
+    }
+  }, [open, onClose])
+
+  const offset = wide ? { x: '100%' } : { y: '100%' }
+
+  return (
+    <AnimatePresence>
+      {open ? (
+        <>
+          <motion.div
+            className="sheet-backdrop"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: reduced ? 0 : 0.18 }}
+            onClick={onClose}
+            aria-hidden="true"
+          />
+          <motion.aside
+            className="sheet"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby={labelledBy || headingId}
+            ref={panel}
+            tabIndex={-1}
+            initial={{ ...offset, opacity: 0.6 }}
+            animate={{ x: 0, y: 0, opacity: 1 }}
+            exit={{ ...offset, opacity: 0.6 }}
+            transition={{ duration: reduced ? 0 : 0.26, ease: [0.16, 1, 0.3, 1] }}
+          >
+            {!wide ? <div className="sheet-grabber" aria-hidden="true" /> : null}
+            <header className="sheet-header">
+              <div className="stack" style={{ gap: 1, minWidth: 0 }}>
+                <h3 id={labelledBy || headingId}>{title}</h3>
+                {subtitle ? <span className="tiny faint">{subtitle}</span> : null}
+              </div>
+              <button type="button" className="btn btn-ghost btn-icon" onClick={onClose} aria-label="Close" style={{ marginLeft: 'auto' }}>
+                <Icon name="x" size={16} />
+              </button>
+            </header>
+            <div className="sheet-body">{children}</div>
+            {footer ? <div className="sheet-footer">{footer}</div> : null}
+          </motion.aside>
+        </>
+      ) : null}
+    </AnimatePresence>
+  )
+}
+
+/* ------------------------------------------------------------------- charts */
+export function Bars({ data, toneFor, emptyLabel = 'No data yet' }) {
+  const reduced = usePrefersReducedMotion()
+  const max = Math.max(1, ...data.map((item) => item.value))
+  if (!data.length) return <p className="tiny faint">{emptyLabel}</p>
+  return (
+    <div className="bars">
+      {data.map((item) => (
+        <div className="bar-row" key={item.label}>
+          <span className="truncate" title={item.label}>
+            {item.label}
+          </span>
+          <span className="bar-track">
+            <motion.span
+              className={`bar-fill ${toneFor ? toneFor(item) : ''}`.trim()}
+              style={{ width: `${(item.value / max) * 100}%` }}
+              initial={reduced ? false : { scaleX: 0 }}
+              animate={{ scaleX: 1 }}
+              transition={{ duration: 0.5, ease: [0.16, 1, 0.3, 1] }}
+            />
+          </span>
+          <span className="bar-value">{item.value}</span>
         </div>
       ))}
     </div>
   )
 }
 
-export function Drawer({ open, title, subtitle, onClose, children, actions }) {
-  useEffect(() => {
-    if (!open) return undefined
-    const onKey = (event) => { if (event.key === 'Escape') onClose() }
-    document.addEventListener('keydown', onKey)
-    return () => document.removeEventListener('keydown', onKey)
-  }, [open, onClose])
+export function Donut({ segments, size = 132, thickness = 14, centerLabel, centerValue }) {
+  const total = segments.reduce((sum, segment) => sum + segment.value, 0)
+  const radius = (size - thickness) / 2
+  const circumference = 2 * Math.PI * radius
+  let offset = 0
 
-  if (!open) return null
   return (
-    <>
-      <div className="drawer-backdrop" onClick={onClose} />
-      <aside className="drawer" role="dialog" aria-modal="true" aria-label={title}>
-        <header className="drawer-header">
-          <div className="stack" style={{ gap: 2, minWidth: 0 }}>
-            <h3 style={{ fontSize: 15, lineHeight: 1.35 }}>{title}</h3>
-            {subtitle ? <span className="tiny faint">{subtitle}</span> : null}
-          </div>
-          <div className="card-actions">
-            {actions}
-            <button type="button" className="btn btn-ghost btn-sm" onClick={onClose} aria-label="Close">
-              <Icon name="x" size={15} />
-            </button>
-          </div>
-        </header>
-        <div className="drawer-body">{children}</div>
-      </aside>
-    </>
+    <div className="donut">
+      <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} role="img" aria-label={centerLabel}>
+        <circle cx={size / 2} cy={size / 2} r={radius} fill="none" stroke="var(--surface-3)" strokeWidth={thickness} />
+        {total > 0
+          ? segments.map((segment) => {
+              const length = (segment.value / total) * circumference
+              const circle = (
+                <circle
+                  key={segment.label}
+                  cx={size / 2}
+                  cy={size / 2}
+                  r={radius}
+                  fill="none"
+                  stroke={segment.color}
+                  strokeWidth={thickness}
+                  strokeDasharray={`${length} ${circumference - length}`}
+                  strokeDashoffset={-offset}
+                  strokeLinecap="butt"
+                  transform={`rotate(-90 ${size / 2} ${size / 2})`}
+                />
+              )
+              offset += length
+              return circle
+            })
+          : null}
+        {centerValue != null ? (
+          <text
+            x="50%"
+            y="50%"
+            textAnchor="middle"
+            dominantBaseline="central"
+            fill="var(--text)"
+            style={{ fontSize: 24, fontWeight: 600, fontFamily: 'var(--font-sans)' }}
+          >
+            {centerValue}
+          </text>
+        ) : null}
+      </svg>
+      <div className="donut-legend">
+        {segments.map((segment) => (
+          <span className="legend-item" key={segment.label}>
+            <span className="legend-swatch" style={{ background: segment.color }} />
+            <span className="truncate">{segment.label}</span>
+            <span className="mono faint" style={{ marginLeft: 'auto' }}>
+              {segment.value}
+            </span>
+          </span>
+        ))}
+      </div>
+    </div>
   )
 }
 
-export function Spinner({ size = 14 }) {
-  return <Icon name="loader" size={size} className="spin" />
+/* --------------------------------------------------------------- copy field */
+export function CopyButton({ value, label = 'Copy', size = 'sm' }) {
+  const { copied, copy } = useCopy()
+  return (
+    <Button
+      size={size}
+      variant="ghost"
+      icon={copied ? 'check' : 'copy'}
+      onClick={() => copy(value)}
+      aria-label={`${label} ${value}`}
+    >
+      {copied ? 'Copied' : label}
+    </Button>
+  )
 }
 
+/* --------------------------------------------------------------------- kv */
 export function KeyValue({ rows }) {
   return (
     <dl className="kv">
-      {rows.map(([label, value]) => (
-        <React.Fragment key={label}>
-          <dt>{label}</dt>
+      {rows.map(([key, value]) => (
+        <React.Fragment key={key}>
+          <dt>{key}</dt>
           <dd>{value}</dd>
         </React.Fragment>
       ))}

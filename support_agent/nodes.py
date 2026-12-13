@@ -113,6 +113,7 @@ def ingest(state: SupportState) -> dict[str, Any]:
         "status": "",
         "memory_note": "",
         "trace": ["ingest"],
+        "node_events": [],
     }
 
 

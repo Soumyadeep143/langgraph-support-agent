@@ -1,188 +1,330 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react'
+import React, { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react'
+import { AnimatePresence, motion } from 'motion/react'
 import { api } from './api.js'
-import Icon from './components/icons.jsx'
-import { Badge, StatusPill, Toasts } from './components/ui.jsx'
-import Workspace from './views/Workspace.jsx'
-import History from './views/History.jsx'
-import System from './views/System.jsx'
+import Icon, { BrandMark } from './components/icons.jsx'
+import Composer from './components/Composer.jsx'
+import { Button, Sheet, SkeletonRows, Toasts } from './components/ui.jsx'
+import { useAsync, useMediaQuery, usePolling, usePrefersReducedMotion } from './lib/hooks.js'
+import Overview from './views/Overview.jsx'
+import Queue from './views/Queue.jsx'
+import TicketView from './views/TicketView.jsx'
+
+const Workflow = lazy(() => import('./views/Workflow.jsx'))
+const System = lazy(() => import('./views/System.jsx'))
 
 const NAV = [
-  { key: 'workspace', label: 'Workspace', icon: 'ticket', title: 'Workspace', subtitle: 'Send a ticket and follow the graph' },
-  { key: 'history', label: 'History', icon: 'clock', title: 'History', subtitle: 'Threads this browser has opened' },
-  { key: 'system', label: 'System', icon: 'system', title: 'System', subtitle: 'Service, model mode and tools' },
+  { key: 'overview', label: 'Overview', icon: 'overview', title: 'Operations overview', subtitle: 'Queue health and what needs a decision' },
+  { key: 'queue', label: 'Queue', icon: 'queue', title: 'Ticket queue', subtitle: 'Every thread in the checkpointer' },
+  { key: 'workflow', label: 'Workflow', icon: 'workflow', title: 'Workflow', subtitle: 'The graph, as the service runs it' },
+  { key: 'system', label: 'System', icon: 'system', title: 'System', subtitle: 'Service, tools and limits' },
 ]
 
-function readRoute() {
-  const hash = window.location.hash.replace(/^#\/?/, '')
-  return NAV.some((item) => item.key === hash) ? hash : 'workspace'
+function parseHash() {
+  const raw = window.location.hash.replace(/^#\/?/, '')
+  const [head, id] = raw.split('/')
+  if (head === 'tickets' && id) return { name: 'ticket', threadId: decodeURIComponent(id) }
+  if (NAV.some((item) => item.key === head)) return { name: head }
+  return { name: 'overview' }
+}
+
+function ViewFallback() {
+  return (
+    <div className="page">
+      <div className="card">
+        <div className="card-body">
+          <SkeletonRows rows={4} height={18} />
+        </div>
+      </div>
+    </div>
+  )
 }
 
 export default function App() {
-  const [view, setView] = useState(readRoute)
-  const [health, setHealth] = useState(null)
-  const [healthError, setHealthError] = useState(null)
+  const [route, setRoute] = useState(parseHash)
+  const [composerOpen, setComposerOpen] = useState(false)
+  const [navOpen, setNavOpen] = useState(false)
   const [toasts, setToasts] = useState([])
-  const [activeThread, setActiveThread] = useState(null)
-  const [refreshKey, setRefreshKey] = useState(0)
   const timers = useRef([])
+  const wide = useMediaQuery('(min-width: 861px)')
+  const reduced = usePrefersReducedMotion()
 
   const notify = useCallback((message, tone = 'success') => {
-    const id = `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`
+    const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`
     setToasts((previous) => [...previous.slice(-2), { id, message, tone }])
-    timers.current.push(setTimeout(() => setToasts((previous) => previous.filter((item) => item.id !== id)), 6000))
+    timers.current.push(setTimeout(() => setToasts((previous) => previous.filter((item) => item.id !== id)), 6500))
   }, [])
 
-  useEffect(() => () => { timers.current.forEach(clearTimeout) }, [])
+  useEffect(() => () => timers.current.forEach(clearTimeout), [])
 
   useEffect(() => {
-    const onHash = () => setView(readRoute())
+    const onHash = () => setRoute(parseHash())
     window.addEventListener('hashchange', onHash)
     return () => window.removeEventListener('hashchange', onHash)
   }, [])
 
-  const navigate = useCallback((key) => {
-    window.location.hash = `#/${key}`
-    setView(key)
+  const navigate = useCallback((name, threadId) => {
+    const next = name === 'ticket' ? `#/tickets/${encodeURIComponent(threadId)}` : `#/${name}`
+    if (window.location.hash === next) setRoute(parseHash())
+    else window.location.hash = next
+    setNavOpen(false)
   }, [])
 
-  const loadHealth = useCallback(async () => {
-    try {
-      setHealth(await api.health())
-      setHealthError(null)
-    } catch (err) {
-      setHealth(null)
-      setHealthError(err)
-    }
-  }, [])
+  const health = useAsync(() => api.health(), [])
+  const graph = useAsync(() => api.graph(), [])
+  const tickets = useAsync(() => api.listTickets({ limit: 60 }), [])
 
-  useEffect(() => {
-    loadHealth()
-    const timer = setInterval(loadHealth, 45000)
-    return () => clearInterval(timer)
-  }, [loadHealth])
+  usePolling(health.reload, 45000)
+  usePolling(tickets.reload, 25000)
 
-  const recordTicket = useCallback((turn) => {
-    if (!turn?.thread_id) return
-    try {
-      const raw = window.localStorage.getItem('support.threads')
-      const stored = raw ? JSON.parse(raw) : []
-      const rest = stored.filter((entry) => entry.thread_id !== turn.thread_id)
-      const entry = {
-        thread_id: turn.thread_id,
-        last: (turn.response || '').slice(0, 200),
-        updated_at: new Date().toISOString(),
-      }
-      window.localStorage.setItem('support.threads', JSON.stringify([entry, ...rest].slice(0, 25)))
-      setRefreshKey((value) => value + 1)
-    } catch {
-      /* storage full or blocked: the console still works, the list just will not persist */
-    }
-  }, [])
+  const refreshAll = useCallback(() => {
+    health.reload()
+    tickets.reload()
+  }, [health, tickets])
 
-  const openThread = (threadId) => {
-    setActiveThread(threadId)
-    navigate('workspace')
-  }
+  const onTicketCreated = useCallback(
+    (turn) => {
+      setComposerOpen(false)
+      tickets.reload()
+      notify(`Turn ${turn.turn} · ${String(turn.status || '').replace(/_/g, ' ')}`, 'success')
+      navigate('ticket', turn.thread_id)
+    },
+    [navigate, notify, tickets],
+  )
 
-  const active = NAV.find((item) => item.key === view) || NAV[0]
-  const apiState = healthError ? 'error' : health?.status === 'ok' ? 'ok' : 'warn'
+  const active = route.name === 'ticket' ? { title: 'Ticket', subtitle: route.threadId } : NAV.find((item) => item.key === route.name) || NAV[0]
+  const apiState = health.error ? 'error' : health.data?.status === 'ok' ? 'ok' : 'warn'
+  const awaiting = (tickets.data?.tickets || []).filter((row) => row.status === 'awaiting_approval').length
 
   return (
-    <div className="shell">
-      <aside className="sidebar">
-        <div className="brand">
-          <span className="brand-mark">SA</span>
-          <span className="brand-text">
-            <span className="brand-name">Support triage</span>
-            <span className="brand-sub">LangGraph agent</span>
-          </span>
+    <>
+      <a className="skip-link" href="#main">
+        Skip to content
+      </a>
+      <div className="grid-bg" aria-hidden="true" />
+
+      <div className="app">
+        <aside className="rail" aria-label="Primary">
+          <div className="rail-brand">
+            <span className="brand-mark">
+              <BrandMark size={18} />
+            </span>
+            <span className="brand-text">
+              <span className="brand-name">Support console</span>
+              <span className="brand-sub">LangGraph · triage agent</span>
+            </span>
+          </div>
+
+          <Button variant="primary" icon="plus" onClick={() => setComposerOpen(true)} className="btn-block">
+            New ticket
+          </Button>
+
+          <nav className="rail-nav" aria-label="Sections">
+            <span className="rail-label">Console</span>
+            {NAV.map((item) => (
+              <button
+                key={item.key}
+                type="button"
+                className="nav-item"
+                onClick={() => navigate(item.key)}
+                aria-current={route.name === item.key ? 'page' : undefined}
+                title={item.label}
+              >
+                <Icon name={item.icon} size={16} />
+                <span className="nav-text">{item.label}</span>
+                {item.key === 'queue' && awaiting ? <span className="nav-count">{awaiting}</span> : null}
+              </button>
+            ))}
+          </nav>
+
+          <div className="rail-footer">
+            <div className="rail-card">
+              <span className="rail-card-title">Graph</span>
+              <div className="rail-stat">
+                <span>Nodes</span>
+                <strong>{graph.data?.nodes?.length ?? '–'}</strong>
+              </div>
+              <div className="rail-stat">
+                <span>Tools</span>
+                <strong>{health.data?.tools?.length ?? '–'}</strong>
+              </div>
+              <div className="rail-stat">
+                <span>Triage</span>
+                <strong>{health.data ? (health.data.llm_enabled ? 'model' : 'stub') : '–'}</strong>
+              </div>
+              <div className="rail-stat">
+                <span>Waiting</span>
+                <strong>{awaiting}</strong>
+              </div>
+            </div>
+            <p className="tiny faint" style={{ margin: 0, padding: '0 2px' }}>
+              Refunds, credits and cancellations stop at the gate until a person decides.
+            </p>
+          </div>
+        </aside>
+
+        <div className="main">
+          <header className="topbar">
+            {!wide ? (
+              <button type="button" className="menu-btn" onClick={() => setNavOpen(true)} aria-label="Open navigation">
+                <Icon name="menu" size={18} />
+              </button>
+            ) : null}
+            <div className="topbar-titles">
+              <span className="topbar-title">{active.title}</span>
+              <span className="topbar-sub">{active.subtitle}</span>
+            </div>
+            <div className="topbar-actions">
+              <span className="status-pill" title={health.error ? health.error.message : 'GET /health'}>
+                <span className={`dot dot-${apiState === 'ok' ? 'ok' : apiState === 'error' ? 'error' : 'warn'}`} />
+                <span className="tiny" style={{ display: wide ? 'inline' : 'none' }}>
+                  {health.error ? 'API unreachable' : `API ${health.data?.status || 'checking'}`}
+                </span>
+              </span>
+              {wide && health.data && !health.data.llm_enabled ? (
+                <span className="badge badge-warn" title={health.data.reason || ''}>
+                  <Icon name="alert" size={10} /> stub triage
+                </span>
+              ) : null}
+              <button
+                type="button"
+                className="btn btn-ghost btn-icon"
+                onClick={refreshAll}
+                aria-label="Refresh data"
+                title="Refresh"
+              >
+                <Icon name="refresh" size={15} />
+              </button>
+              {wide ? (
+                <Button variant="primary" size="sm" icon="plus" onClick={() => setComposerOpen(true)}>
+                  New ticket
+                </Button>
+              ) : null}
+            </div>
+          </header>
+
+          <main className="content" id="main" tabIndex={-1}>
+            <div className="content-inner">
+              {health.error ? (
+                <div className="banner banner-danger" role="alert">
+                  <Icon name="alert" size={15} />
+                  <div>
+                    <strong>The API is not responding.</strong> {health.error.message} The console keeps showing what it
+                    last read; nothing on screen is being refreshed.
+                  </div>
+                </div>
+              ) : null}
+
+              <AnimatePresence mode="wait" initial={false}>
+                <motion.div
+                  key={route.name === 'ticket' ? `ticket-${route.threadId}` : route.name}
+                  initial={reduced ? false : { opacity: 0, y: 8 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={reduced ? undefined : { opacity: 0, y: -6 }}
+                  transition={{ duration: 0.22, ease: [0.2, 0.8, 0.2, 1] }}
+                >
+                  {route.name === 'queue' ? (
+                    <Queue
+                      tickets={tickets.data}
+                      loading={tickets.loading}
+                      error={tickets.error}
+                      onOpenTicket={(id) => navigate('ticket', id)}
+                      onNewTicket={() => setComposerOpen(true)}
+                      onRefresh={tickets.reload}
+                    />
+                  ) : route.name === 'ticket' ? (
+                    <TicketView
+                      threadId={route.threadId}
+                      spec={graph.data}
+                      onBack={() => navigate('queue')}
+                      notify={notify}
+                      onChanged={tickets.reload}
+                    />
+                  ) : route.name === 'workflow' ? (
+                    <Suspense fallback={<ViewFallback />}>
+                      <Workflow spec={graph.data} tickets={tickets.data} onOpenTicket={(id) => navigate('ticket', id)} />
+                    </Suspense>
+                  ) : route.name === 'system' ? (
+                    <Suspense fallback={<ViewFallback />}>
+                      <System health={health.data} refreshHealth={health.reload} />
+                    </Suspense>
+                  ) : (
+                    <Overview
+                      tickets={tickets.data}
+                      loading={tickets.loading}
+                      error={tickets.error}
+                      health={health.data}
+                      onOpenTicket={(id) => navigate('ticket', id)}
+                      onNewTicket={() => setComposerOpen(true)}
+                      onRefresh={refreshAll}
+                      onSeeQueue={() => navigate('queue')}
+                    />
+                  )}
+                </motion.div>
+              </AnimatePresence>
+            </div>
+          </main>
         </div>
 
-        <nav className="nav" aria-label="Main">
-          <span className="nav-label">Console</span>
+        <nav className="mobile-nav" aria-label="Sections">
+          {[
+            { key: 'overview', label: 'Overview', icon: 'overview' },
+            { key: 'queue', label: 'Queue', icon: 'queue' },
+            { key: '__new', label: 'New', icon: 'plus' },
+            { key: 'workflow', label: 'Workflow', icon: 'workflow' },
+            { key: 'system', label: 'System', icon: 'system' },
+          ].map((item) =>
+            item.key === '__new' ? (
+              <button key={item.key} type="button" className="mobile-nav-item" onClick={() => setComposerOpen(true)}>
+                <Icon name={item.icon} size={19} />
+                {item.label}
+              </button>
+            ) : (
+              <button
+                key={item.key}
+                type="button"
+                className="mobile-nav-item"
+                onClick={() => navigate(item.key)}
+                aria-current={route.name === item.key ? 'page' : undefined}
+              >
+                <Icon name={item.icon} size={19} />
+                {item.label}
+                {item.key === 'queue' && awaiting ? <span className="mobile-nav-badge">{awaiting}</span> : null}
+              </button>
+            ),
+          )}
+        </nav>
+      </div>
+
+      <Sheet open={navOpen} onClose={() => setNavOpen(false)} title="Sections">
+        <div className="nav-sheet-list">
           {NAV.map((item) => (
             <button
               key={item.key}
               type="button"
-              className={`nav-item ${view === item.key ? 'active' : ''}`}
+              className="nav-item"
               onClick={() => navigate(item.key)}
-              aria-current={view === item.key ? 'page' : undefined}
+              aria-current={route.name === item.key ? 'page' : undefined}
             >
-              <span className="nav-icon"><Icon name={item.icon} size={16} /></span>
-              <span className="nav-text">{item.label}</span>
+              <Icon name={item.icon} size={16} />
+              <span>{item.label}</span>
+              {item.key === 'queue' && awaiting ? <span className="nav-count">{awaiting}</span> : null}
             </button>
           ))}
-        </nav>
-
-        <div className="sidebar-footer">
-          <div className="sidebar-card">
-            <span className="sidebar-card-title">Graph</span>
-            <div className="sidebar-row"><span>Nodes</span><strong>10</strong></div>
-            <div className="sidebar-row"><span>Tools</span><strong>{health?.tools?.length ?? '–'}</strong></div>
-            <div className="sidebar-row">
-              <span>Triage</span>
-              {health ? (health.llm_enabled
-                ? <span className="pill-live"><Icon name="zap" size={10} /> model</span>
-                : <span className="pill-stub"><Icon name="alert" size={10} /> stub</span>) : <Badge>–</Badge>}
-            </div>
-            <div className="sidebar-row"><span>Checkpointer</span><strong className="tiny">{health?.checkpointer || '–'}</strong></div>
-          </div>
-          <div className="sidebar-card">
-            <span className="sidebar-card-title">Approval gate</span>
-            <div className="tiny faint">
-              Every refund, credit or cancellation pauses the graph. Nothing moves until a human approves it here.
-            </div>
-          </div>
         </div>
-      </aside>
-
-      <main className="main">
-        <header className="topbar">
-          <div className="topbar-titles">
-            <h1 className="topbar-title">{active.title}</h1>
-            <span className="topbar-sub">{active.subtitle}</span>
-          </div>
-          <div className="topbar-actions">
-            <StatusPill state={apiState}>
-              <span className={`dot dot-${apiState === 'ok' ? 'ok' : apiState === 'error' ? 'error' : 'warn'}`} />
-              API {healthError ? 'unreachable' : health?.status || 'checking'}
-            </StatusPill>
-            {health ? (
-              health.llm_enabled
-                ? <span className="pill-live"><Icon name="zap" size={11} /> {health.provider}:{health.model}</span>
-                : <span className="pill-stub" title={health.reason || ''}><Icon name="alert" size={11} /> deterministic stub</span>
-            ) : null}
-            <button type="button" className="btn btn-ghost btn-sm" onClick={loadHealth} aria-label="Refresh health">
-              <Icon name="refresh" size={14} />
-            </button>
-          </div>
-        </header>
-
-        <div className="content">
-          {healthError ? (
-            <div className="banner banner-danger">
-              <Icon name="alert" size={15} />
-              <div><strong>The API is not responding.</strong> {healthError.message} The console cannot run a ticket until it is back.</div>
-            </div>
-          ) : null}
-
-          {view === 'history' ? (
-            <History onOpen={openThread} refreshKey={refreshKey} notify={notify} />
-          ) : view === 'system' ? (
-            <System health={health} refreshHealth={loadHealth} />
-          ) : (
-            <Workspace
-              health={health}
-              activeThread={activeThread}
-              setActiveThread={setActiveThread}
-              notify={notify}
-              onTicketChange={recordTicket}
-            />
-          )}
+        <div className="stack" style={{ gap: 10, marginTop: 20 }}>
+          <Button variant="primary" icon="plus" onClick={() => { setNavOpen(false); setComposerOpen(true) }} className="btn-block">
+            New ticket
+          </Button>
+          <p className="tiny faint" style={{ margin: 0 }}>
+            {health.data
+              ? `API ${health.data.status} · v${health.data.version} · ${health.data.llm_enabled ? 'model triage' : 'stub triage'}`
+              : 'Checking the API…'}
+          </p>
         </div>
-      </main>
+      </Sheet>
 
+      <Composer open={composerOpen} onClose={() => setComposerOpen(false)} onCreated={onTicketCreated} />
       <Toasts items={toasts} onDismiss={(id) => setToasts((previous) => previous.filter((item) => item.id !== id))} />
-    </div>
+    </>
   )
 }

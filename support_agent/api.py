@@ -5,6 +5,8 @@
 Endpoints
     GET  /health                       provider, model, tools, checkpointer
     GET  /tools                        the tool registry with JSON schemas
+    GET  /graph                        the compiled graph: nodes, edges, gate
+    GET  /tickets                      threads the checkpointer holds, newest first
     POST /tickets                      send a customer message, get the turn result
     POST /tickets/{thread_id}/approval approve or reject the staged action
     GET  /tickets/{thread_id}          state, pending action and conversation history
@@ -28,11 +30,12 @@ from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from typing import Any, Literal
 
-from fastapi import FastAPI, HTTPException, Request, Response
+from fastapi import FastAPI, HTTPException, Query, Request, Response
 from pydantic import BaseModel, Field
 
 from . import __version__
 from .config import settings_summary
+from .graph import graph_spec
 from .logging import REQUEST_ID_HEADER, get_logger, set_request_id
 from .memory import close_checkpointer
 from .service import NoPendingApproval, SupportAgent, get_agent
@@ -147,6 +150,25 @@ def tools() -> list[dict[str, Any]]:
         {"name": tool.name, "description": (tool.description or "").strip(), "args": tool.args}
         for tool in ALL_TOOLS
     ]
+
+
+@app.get("/tickets")
+def list_tickets(
+    limit: int = Query(default=50, ge=1, le=200, description="Maximum threads to return"),
+    status: str | None = Query(
+        default=None,
+        description="Comma-separated status filter, e.g. awaiting_approval,resolved",
+    ),
+) -> dict[str, Any]:
+    """The ticket queue: one row per thread the checkpointer holds."""
+    rows = _agent().list_threads(limit=limit, status=status)
+    return {"count": len(rows), "tickets": rows, "limit": limit, "status": status}
+
+
+@app.get("/graph")
+def graph() -> dict[str, Any]:
+    """The compiled graph's nodes and edges, with the labels the console shows."""
+    return graph_spec()
 
 
 @app.post("/tickets")

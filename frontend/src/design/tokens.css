@@ -1,0 +1,121 @@
+/* Design tokens.
+   One source of truth for colour, type, spacing, radius, elevation and motion.
+   Every component reads these instead of hard-coding a value. */
+
+:root {
+  color-scheme: dark;
+
+  /* --- surfaces: a graphite stack, not flat black --- */
+  --bg: #06080b;
+  --bg-sunken: #040608;
+  --surface-1: #0a0e13;
+  --surface-2: #0e141b;
+  --surface-3: #131b23;
+  --surface-4: #18222c;
+  --surface-glass: rgba(10, 14, 19, 0.82);
+
+  /* --- lines --- */
+  --line: #1a232e;
+  --line-soft: #141c25;
+  --line-strong: #26323f;
+  --line-focus: #3b4a5a;
+
+  /* --- text --- */
+  --text: #e8eff7;
+  --text-2: #a7b6c6;
+  --text-3: #8595a6;
+  --text-inverse: #04120e;
+
+  /* --- brand + semantics --- */
+  --accent: #4fe3c1;
+  --accent-strong: #34cba9;
+  --accent-soft: rgba(79, 227, 193, 0.12);
+  --accent-line: rgba(79, 227, 193, 0.34);
+  --gate: #a78bfa;
+  --gate-soft: rgba(167, 139, 250, 0.13);
+  --gate-line: rgba(167, 139, 250, 0.38);
+  --warn: #f5b850;
+  --warn-soft: rgba(245, 184, 80, 0.12);
+  --warn-line: rgba(245, 184, 80, 0.34);
+  --danger: #fb7185;
+  --danger-soft: rgba(251, 113, 133, 0.12);
+  --danger-line: rgba(251, 113, 133, 0.34);
+  --info: #7cc0ff;
+  --info-soft: rgba(124, 192, 255, 0.12);
+  --info-line: rgba(124, 192, 255, 0.32);
+
+  /* --- type --- */
+  --font-sans: "Inter Variable", "Inter", ui-sans-serif, system-ui, -apple-system,
+    "Segoe UI", Roboto, sans-serif;
+  --font-mono: "JetBrains Mono Variable", "JetBrains Mono", ui-monospace, SFMono-Regular,
+    "SF Mono", Menlo, monospace;
+
+  --fs-10: 0.625rem;
+  --fs-11: 0.6875rem;
+  --fs-12: 0.75rem;
+  --fs-13: 0.8125rem;
+  --fs-14: 0.875rem;
+  --fs-15: 0.9375rem;
+  --fs-16: 1rem;
+  --fs-18: 1.125rem;
+  --fs-20: 1.25rem;
+  --fs-24: 1.5rem;
+  --fs-30: 1.875rem;
+  --fs-38: 2.375rem;
+
+  --lh-tight: 1.15;
+  --lh-snug: 1.35;
+  --lh-normal: 1.55;
+
+  --tracking-tight: -0.014em;
+  --tracking-wide: 0.06em;
+
+  /* --- space (4px base) --- */
+  --sp-1: 4px;
+  --sp-2: 8px;
+  --sp-3: 12px;
+  --sp-4: 16px;
+  --sp-5: 20px;
+  --sp-6: 24px;
+  --sp-7: 32px;
+  --sp-8: 40px;
+  --sp-9: 56px;
+
+  /* --- radius --- */
+  --r-xs: 4px;
+  --r-sm: 6px;
+  --r-md: 10px;
+  --r-lg: 14px;
+  --r-xl: 20px;
+  --r-pill: 999px;
+
+  /* --- elevation --- */
+  --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.4);
+  --shadow-2: 0 8px 24px -12px rgba(0, 0, 0, 0.7);
+  --shadow-3: 0 24px 64px -24px rgba(0, 0, 0, 0.8);
+  --glow-accent: 0 0 0 1px var(--accent-line), 0 0 24px -6px rgba(79, 227, 193, 0.45);
+
+  /* --- motion --- */
+  --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --dur-1: 120ms;
+  --dur-2: 180ms;
+  --dur-3: 260ms;
+  --dur-4: 420ms;
+
+  /* --- layout --- */
+  --rail-w: 248px;
+  --rail-w-compact: 76px;
+  --topbar-h: 60px;
+  --content-max: 1560px;
+  --tap: 44px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --dur-1: 1ms;
+    --dur-2: 1ms;
+    --dur-3: 1ms;
+    --dur-4: 1ms;
+  }
+}
