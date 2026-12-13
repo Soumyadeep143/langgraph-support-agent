@@ -141,6 +141,33 @@ export const api = {
     if (status) params.set('status', status)
     return request(`/tickets?${params.toString()}`, { timeout: 30000 })
   },
+  // The inbox: filters, search and sort run on the service so they cover the
+  // whole queue, and the response carries the facet counts the filter bar shows.
+  inbox: ({ limit = 200, status = null, priority = null, assignee = null, q = null, sort = 'updated' } = {}) => {
+    const params = new URLSearchParams({ limit: String(limit), sort })
+    if (status) params.set('status', status)
+    if (priority) params.set('priority', priority)
+    if (assignee) params.set('assignee', assignee)
+    if (q) params.set('q', q)
+    return request(`/tickets?${params.toString()}`, { timeout: 30000 })
+  },
+  assignCase: (threadId, payload) =>
+    request(`/tickets/${encodeURIComponent(threadId)}/case`, {
+      method: 'PATCH',
+      body: payload,
+      timeout: 30000,
+    }),
+  comments: (threadId, limit = 100) =>
+    request(`/tickets/${encodeURIComponent(threadId)}/comments?limit=${limit}`, { timeout: 30000 }),
+  addComment: (threadId, payload) =>
+    request(`/tickets/${encodeURIComponent(threadId)}/comments`, {
+      method: 'POST',
+      body: payload,
+      timeout: 30000,
+    }),
+  approvalQueue: ({ limit = 50, overdueOnly = false } = {}) =>
+    request(`/queue/approvals?limit=${limit}&overdue_only=${overdueOnly}`, { timeout: 30000 }),
+  metrics: () => request('/metrics', { timeout: 30000 }),
   submitTicket: (payload) => request('/tickets', { method: 'POST', body: payload, timeout: 60000 }),
   decide: (threadId, payload) =>
     request(`/tickets/${encodeURIComponent(threadId)}/approval`, {

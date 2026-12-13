@@ -23,6 +23,7 @@ from .config import IST, approval_sla_minutes, now
 from .graph import build_graph
 from .logging import ensure_request_id, get_logger
 from .memory import build_checkpointer
+from .persistence import decision_store
 
 CITATION_RE = re.compile(r"\bKB-[A-Z]+-\d+\b")
 
@@ -358,6 +359,16 @@ class SupportAgent:
             if len(newest) >= limit * 4:
                 break
 
+        # Read the operational layer once rather than once per thread: on a
+        # queue of 200 rows that is two reads instead of 400.
+        from . import cases as case_store
+
+        case_map = case_store.all_cases()
+        comment_counts: dict[str, int] = {}
+        for comment in decision_store().read_comments(limit=1000):
+            key = comment.get("thread_id") or ""
+            comment_counts[key] = comment_counts.get(key, 0) + 1
+
         rows: list[dict[str, Any]] = []
         for thread_id, updated_at in newest.items():
             summary = self.state_summary(thread_id)
@@ -370,11 +381,15 @@ class SupportAgent:
             )
             pending = summary.get("pending_action") or {}
             approval = summary.get("approval") or {}
+            tool_calls = summary.get("tool_calls") or []
+            case = case_map.get(thread_id) or {}
+            priority, priority_source = case_store.effective_priority(case, summary.get("urgency"))
             rows.append(
                 {
                     "thread_id": thread_id,
                     "status": summary.get("status") or "unknown",
                     "intent": summary.get("intent") or "",
+                    "urgency": summary.get("urgency"),
                     "turn": summary.get("turn"),
                     "order_id": summary.get("order_id"),
                     "customer_id": summary.get("customer_id"),
@@ -384,6 +399,22 @@ class SupportAgent:
                     "last_message": str(last.get("content") or "")[:280],
                     "customer_message": str((last_customer or {}).get("content") or "")[:280],
                     "tools_called": summary.get("tools_called") or [],
+                    "tool_failures": sum(1 for call in tool_calls if call.get("ok") is False),
+                    "tool_retries": sum(1 for call in tool_calls if call.get("retried")),
+                    "tool_outcomes": [
+                        {
+                            "name": call.get("name"),
+                            "ok": call.get("ok"),
+                            "attempts": call.get("attempts"),
+                            "retried": bool(call.get("retried")),
+                            "error": call.get("error"),
+                        }
+                        for call in tool_calls
+                    ],
+                    "assignee": case.get("assignee"),
+                    "priority": priority,
+                    "priority_source": priority_source,
+                    "comments": comment_counts.get(thread_id, 0),
                     "pending_type": pending.get("type"),
                     "pending_amount": pending.get("amount"),
                     "pending_currency": pending.get("currency"),

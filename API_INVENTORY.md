@@ -27,3 +27,30 @@ JSON. Every endpoint below was exercised against the production deployment.
 - Nothing is cached or invented: every number on the overview is computed from
   the rows `GET /tickets` returned, and every node in the trace comes from the
   turn's `trace` array.
+
+
+## Case layer (P1)
+
+The operational layer around a thread: who owns it, how urgent it is, what people
+said, what is waiting, and what the numbers are. Every one of these reads or
+writes a record the service owns; none of them is computed in the browser.
+
+| Route | Method | Who | What it returns |
+| --- | --- | --- | --- |
+| `/tickets` | GET | anyone | the inbox: `status`, `priority`, `assignee`, `q`, `sort=updated\|priority\|age`, plus `facets` counted over the unfiltered queue |
+| `/tickets/{id}/case` | PATCH | reviewer or above | assign a case, set its priority (`low\|normal\|high\|urgent`), or unassign it with an empty string |
+| `/tickets/{id}/comments` | GET | anyone | the human comments on a case, newest first |
+| `/tickets/{id}/comments` | POST | reviewer or above | add a comment, or a `decision_reason` |
+| `/queue/approvals` | GET | anyone | threads parked at the gate, longest wait first, with the staged amount and the SLA flag |
+| `/metrics` | GET | anyone | thread counts, decision counts by operator, tool calls and failures, comment count, each with the window it was counted over |
+
+Roles are a ladder: `viewer` reads, `reviewer` assigns and comments, `approver`
+also decides, `admin` also manages. A role can do everything below it. A viewer
+is refused by the API with `403 insufficient_role`, and the console disables the
+same controls with the reason on the control rather than letting the press fail.
+
+Case records, comments and priorities live in the same decision store as the
+audit log (`case_records`, `case_comments` in Postgres; `cases.json` and
+`comments.jsonl` with the file store), so they survive a redeploy the same way
+decisions do. A decision's reason is kept as a `decision_reason` comment, and an
+assignment writes a `case_assigned` row to the audit log.

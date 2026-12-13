@@ -7,16 +7,23 @@ Endpoints
     GET  /config                       the demo token the console sends on writes
     GET  /tools                        the tool registry with JSON schemas
     GET  /graph                        the compiled graph: nodes, edges, gate
-    GET  /tickets                      threads the checkpointer holds, newest first
+    GET  /tickets                      the inbox: threads with filters, search and facets
     POST /tickets                      send a customer message, get the turn result
     POST /tickets/{thread_id}/approval approve or reject the staged action
-    GET  /tickets/{thread_id}          state, pending action and conversation history
+    GET  /tickets/{thread_id}          state, pending action, case owner and comments
+    PATCH /tickets/{thread_id}/case    assign a case or set its priority
+    GET  /tickets/{thread_id}/comments the human comments on a case
+    POST /tickets/{thread_id}/comments add one
+    GET  /queue/approvals              what is waiting on a human, oldest first
+    GET  /metrics                      operational numbers, each counted from a record
     GET  /audit                        every approval decision, newest first
     POST /tickets/{thread_id}/escalate hand a waiting approval to a person
 
-The read routes are open. The two routes that change state require the demo
-token in ``X-Demo-Token``: a gate against drive-by and cross-site writes, not
-authentication. The approval route is serialised per thread and accepts an
+The read routes are open. The routes that change state require the demo token
+in ``X-Demo-Token``: a gate against drive-by and cross-site writes, not
+authentication. Assigning, commenting, escalating and deciding additionally
+require an operator role in ``X-Operator-Token`` or a signed-in session, so a
+viewer can read a case and cannot change it. The approval route is serialised per thread and accepts an
 ``Idempotency-Key`` so a retry cannot decide the same ticket twice.
 
 A ticket that needs a money-moving action comes back with
@@ -41,10 +48,12 @@ from typing import Any, Literal
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, Response
 from pydantic import BaseModel, Field
 
-from . import __version__, accounts, audit, escalations
+from . import __version__, accounts, audit, cases, escalations
 from .config import (
+    approval_sla_minutes,
     demo_open_approvals,
     demo_token,
+    now,
     operators,
     refund_provider_configured,
     settings_summary,
@@ -53,8 +62,8 @@ from .config import (
 from .graph import graph_spec
 from .logging import REQUEST_ID_HEADER, get_logger, get_request_id, set_request_id
 from .memory import checkpointer_info, close_checkpointer
-from .persistence import store_info
-from .service import NoPendingApproval, SupportAgent, get_agent
+from .persistence import decision_store, store_info
+from .service import NoPendingApproval, SupportAgent, _age_seconds, get_agent
 from .tools import ALL_TOOLS, TOOL_KIND, TOOL_SOURCE
 
 log = get_logger()
@@ -166,6 +175,25 @@ class EscalateIn(BaseModel):
     by: str | None = Field(default=None, max_length=120, description="Who is handing it off")
 
 
+class CaseIn(BaseModel):
+    assignee: str | None = Field(
+        default=None,
+        max_length=120,
+        description="Who owns the case. An empty string puts it back in the unassigned pool.",
+    )
+    priority: str | None = Field(
+        default=None, description="low | normal | high | urgent. Empty leaves it unset."
+    )
+
+
+class CommentIn(BaseModel):
+    body: str = Field(..., min_length=1, max_length=cases.MAX_COMMENT_CHARS)
+    kind: Literal["comment", "decision_reason"] = Field(
+        default="comment",
+        description="A plain comment, or the reason recorded with a decision.",
+    )
+
+
 class ApprovalIn(BaseModel):
     decision: Literal["approved", "rejected"]
     approver: str | None = Field(
@@ -232,8 +260,14 @@ def _demo_operator_name() -> str | None:
 
 OPERATOR_HEADER = "X-Operator-Token"
 
+# The role ladder, lowest first. A reviewer triages and talks, an approver
+# decides, an admin does both and can change the deployment's accounts. Keeping
+# this in one place means the API, the accounts module and /config cannot
+# disagree about what a role means.
+ROLE_LADDER = {"viewer": 0, "reviewer": 1, "approver": 2, "admin": 3}
 
-def require_operator(request: Request, minimum: str = "approver") -> dict[str, str]:
+
+def require_operator(request: Request, minimum: str = "reviewer") -> dict[str, str]:
     """Authorise an operator action from the token, and return who it is.
 
     This is the permission check that sits in front of an approval: the token
@@ -284,7 +318,7 @@ def require_operator(request: Request, minimum: str = "approver") -> dict[str, s
             },
         )
     entry = registry[token]
-    allowed = {"viewer": 0, "approver": 1, "admin": 2}
+    allowed = ROLE_LADDER
     if allowed.get(entry.get("role", "viewer"), 0) < allowed.get(minimum, 1):
         raise HTTPException(
             status_code=403,
@@ -412,6 +446,93 @@ def config() -> dict[str, Any]:
     }
 
 
+def _split(value: str | None) -> set[str]:
+    return {part.strip().lower() for part in str(value or "").split(",") if part.strip()}
+
+
+def _counts(values: list[str]) -> dict[str, int]:
+    out: dict[str, int] = {}
+    for value in values:
+        out[value] = out.get(value, 0) + 1
+    return out
+
+
+def _facets(rows: list[dict[str, Any]]) -> dict[str, Any]:
+    """Counts over the whole queue, not the filtered page.
+
+    The console shows a filter bar with real numbers beside each option. Those
+    numbers have to come from the unfiltered set, or choosing a filter would
+    zero the others and make the bar lie about what exists.
+    """
+    return {
+        "total": len(rows),
+        "by_status": _counts([str(row.get("status") or "unknown") for row in rows]),
+        "by_priority": _counts([str(row.get("priority") or "normal") for row in rows]),
+        "by_assignee": _counts([str(row.get("assignee") or "unassigned") for row in rows]),
+        "by_intent": _counts([str(row.get("intent") or "unknown") for row in rows]),
+        "awaiting": sum(1 for row in rows if row.get("status") == "awaiting_approval"),
+        "overdue": sum(1 for row in rows if row.get("overdue")),
+        "unassigned": sum(1 for row in rows if not row.get("assignee")),
+        "tool_failures": sum(int(row.get("tool_failures") or 0) for row in rows),
+    }
+
+
+def _filter_rows(
+    rows: list[dict[str, Any]],
+    *,
+    priority: str | None,
+    assignee: str | None,
+    q: str | None,
+    sort: str,
+) -> list[dict[str, Any]]:
+    wanted_priority = _split(priority)
+    wanted_assignee = _split(assignee)
+    needle = (q or "").strip().lower()
+    out: list[dict[str, Any]] = []
+    for row in rows:
+        if wanted_priority and str(row.get("priority") or "").lower() not in wanted_priority:
+            continue
+        if wanted_assignee:
+            owner = str(row.get("assignee") or "unassigned").lower()
+            if owner not in wanted_assignee:
+                continue
+        if needle:
+            haystack = " ".join(
+                str(row.get(key) or "")
+                for key in (
+                    "thread_id",
+                    "order_id",
+                    "customer_id",
+                    "customer_message",
+                    "last_message",
+                    "assignee",
+                    "intent",
+                    "status",
+                )
+            ).lower()
+            if needle not in haystack:
+                continue
+        out.append(row)
+
+    if sort == "priority":
+        # Stable two-pass: newest first, then highest priority on top.
+        out.sort(key=lambda row: str(row.get("updated_at") or ""), reverse=True)
+        out.sort(
+            key=lambda row: cases.PRIORITY_RANK.get(str(row.get("priority") or "normal"), 1),
+            reverse=True,
+        )
+    elif sort == "age":
+        out.sort(
+            key=lambda row: (
+                row.get("pending_age_seconds") is None,
+                -(row.get("pending_age_seconds") or 0),
+            )
+        )
+    else:
+        out.sort(key=lambda row: str(row.get("updated_at") or ""), reverse=True)
+    return out
+
+
 @app.get("/tickets")
 def list_tickets(
     limit: int = Query(default=50, ge=1, le=200, description="Maximum threads to return"),
@@ -419,10 +540,147 @@ def list_tickets(
         default=None,
         description="Comma-separated status filter, e.g. awaiting_approval,resolved",
     ),
+    priority: str | None = Query(
+        default=None, description="Comma-separated priority filter, e.g. high,urgent"
+    ),
+    assignee: str | None = Query(
+        default=None,
+        description="Comma-separated assignee filter. 'unassigned' matches a case with no owner.",
+    ),
+    q: str | None = Query(
+        default=None, max_length=200, description="Substring search over the case fields"
+    ),
+    sort: Literal["updated", "priority", "age"] = Query(
+        default="updated", description="updated (newest first), priority (highest first), age"
+    ),
 ) -> dict[str, Any]:
-    """The ticket queue: one row per thread the checkpointer holds."""
-    rows = _agent().list_threads(limit=limit, status=status)
-    return {"count": len(rows), "tickets": rows, "limit": limit, "status": status}
+    """The inbox: one row per thread, with filters, search and facet counts.
+
+    Filtering happens here rather than in the checkpointer so the facets can be
+    counted over every thread while the page itself is narrowed.
+    """
+    rows = _agent().list_threads(limit=200, status=status)
+    facets = _facets(rows)
+    filtered = _filter_rows(rows, priority=priority, assignee=assignee, q=q, sort=sort)
+    page = filtered[:limit]
+    return {
+        "count": len(page),
+        "matched": len(filtered),
+        "tickets": page,
+        "limit": limit,
+        "status": status,
+        "priority": priority,
+        "assignee": assignee,
+        "q": q,
+        "sort": sort,
+        "facets": facets,
+    }
+
+
+@app.get("/queue/approvals")
+def approval_queue(
+    limit: int = Query(default=50, ge=1, le=200),
+    overdue_only: bool = Query(default=False, description="Only approvals past the SLA"),
+) -> dict[str, Any]:
+    """Everything waiting on a human, oldest first.
+
+    A separate route from the inbox because it answers a different question:
+    the inbox is what exists, this is what is blocking. Sorted by how long it
+    has waited, so the queue cannot hide a decision behind newer tickets.
+    """
+    rows = [
+        row for row in _agent().list_threads(limit=200) if row.get("status") == "awaiting_approval"
+    ]
+    rows.sort(key=lambda row: -(row.get("pending_age_seconds") or 0))
+    overdue = sum(1 for row in rows if row.get("overdue"))
+    if overdue_only:
+        rows = [row for row in rows if row.get("overdue")]
+    return {
+        "count": len(rows[:limit]),
+        "waiting": len(rows),
+        "overdue": overdue,
+        "sla_minutes": approval_sla_minutes(),
+        "approvals": rows[:limit],
+    }
+
+
+@app.get("/metrics")
+def metrics(limit: int = Query(default=200, ge=1, le=200)) -> dict[str, Any]:
+    """Operational numbers, each one counted from a record this service wrote.
+
+    Nothing here is estimated: thread counts come from the checkpointer, decision
+    counts from the audit log, tool outcomes from the calls the graph recorded.
+    The window is stated in the payload so a number is never read as "all time".
+    """
+    rows = _agent().list_threads(limit=limit)
+    decisions = audit.read(limit=1000)
+    decided = [row for row in decisions if row.get("event") == "approval_decision"]
+    refused = [row for row in decisions if row.get("event") == "approval_refused"]
+    escalated = [row for row in decisions if row.get("event") == "approval_escalated"]
+    waits = sorted(
+        int(row["waited_seconds"])
+        for row in decided
+        if isinstance(row.get("waited_seconds"), (int, float))
+    )
+
+    by_operator: dict[str, dict[str, Any]] = {}
+    for row in decided:
+        name = str(row.get("operator") or row.get("approver") or "unknown")
+        entry = by_operator.setdefault(
+            name, {"operator": name, "decisions": 0, "approved": 0, "rejected": 0}
+        )
+        entry["decisions"] += 1
+        if row.get("outcome") == "resolved" and row.get("decision") == "approved":
+            entry["approved"] += 1
+        elif row.get("decision") == "rejected":
+            entry["rejected"] += 1
+
+    tools: dict[str, dict[str, Any]] = {}
+    for row in rows:
+        for outcome in row.get("tool_outcomes") or []:
+            name = str(outcome.get("name") or "unknown")
+            entry = tools.setdefault(name, {"name": name, "calls": 0, "failures": 0, "retried": 0})
+            entry["calls"] += 1
+            if outcome.get("ok") is False:
+                entry["failures"] += 1
+            if outcome.get("retried"):
+                entry["retried"] += 1
+
+    waiting = [row for row in rows if row.get("status") == "awaiting_approval"]
+    return {
+        "generated_at": now().isoformat(timespec="seconds"),
+        "threads": {
+            "total": len(rows),
+            "by_status": _counts([str(row.get("status") or "unknown") for row in rows]),
+            "by_priority": _counts([str(row.get("priority") or "normal") for row in rows]),
+            "unassigned": sum(1 for row in rows if not row.get("assignee")),
+            "overdue": sum(1 for row in rows if row.get("overdue")),
+            "with_tool_failures": sum(1 for row in rows if row.get("tool_failures")),
+        },
+        "approvals": {
+            "waiting": len(waiting),
+            "overdue": sum(1 for row in waiting if row.get("overdue")),
+            "sla_minutes": approval_sla_minutes(),
+            "decided": len(decided),
+            "refused": len(refused),
+            "escalated": len(escalated),
+            "median_wait_seconds": waits[len(waits) // 2] if waits else None,
+            "slowest_wait_seconds": waits[-1] if waits else None,
+        },
+        "decisions_by_operator": sorted(
+            by_operator.values(), key=lambda entry: entry["decisions"], reverse=True
+        ),
+        "tools": {
+            "calls": sum(entry["calls"] for entry in tools.values()),
+            "failures": sum(entry["failures"] for entry in tools.values()),
+            "retried": sum(entry["retried"] for entry in tools.values()),
+            "by_tool": sorted(tools.values(), key=lambda entry: entry["calls"], reverse=True),
+        },
+        "comments": len(decision_store().read_comments(limit=1000)),
+        "window": (
+            f"threads: newest {limit} in the checkpointer; decisions: newest 1000 audit rows"
+        ),
+    }
 
 
 @app.get("/graph")
@@ -449,7 +707,8 @@ def decide(
     operator = require_operator(request, "approver")
     agent = _agent()
     key = (payload.idempotency_key or idempotency_key or "").strip() or None
-    pending = (agent.pending(thread_id) or {}).get("action") or {}
+    pending_payload = agent.pending(thread_id) or {}
+    pending = pending_payload.get("action") or {}
     base = {
         "thread_id": thread_id,
         "decision": payload.decision,
@@ -464,6 +723,7 @@ def decide(
         "simulated": pending.get("simulated"),
         "idempotency_key": key or "",
         "request_id": get_request_id(),
+        "waited_seconds": _age_seconds(pending_payload.get("requested_at")),
     }
     try:
         result = agent.resume(
@@ -494,6 +754,16 @@ def decide(
             "executed": bool(action_result),
         }
     )
+    if (payload.note or "").strip():
+        # The reason a human gave belongs on the case, next to the decision that
+        # it justified, not only inside the audit row.
+        cases.add_comment(
+            thread_id,
+            payload.note or "",
+            author=operator["name"],
+            role=operator["role"],
+            kind="decision_reason",
+        )
     return result.as_dict()
 
 
@@ -541,6 +811,62 @@ def escalate(
     return {"escalation": row, "pending_age_seconds": summary.get("pending_age_seconds")}
 
 
+@app.patch("/tickets/{thread_id}/case", dependencies=[Depends(require_demo_token)])
+def update_case(thread_id: str, payload: CaseIn, request: Request) -> dict[str, Any]:
+    """Assign a case or set its priority. Reviewers and above only."""
+    operator = require_operator(request, "reviewer")
+    summary = _agent().state_summary(thread_id)
+    if not summary.get("found"):
+        raise HTTPException(status_code=404, detail=f"thread {thread_id!r} not found")
+    try:
+        row = cases.assign(
+            thread_id,
+            assignee=payload.assignee,
+            priority=payload.priority,
+            by=operator["name"],
+            role=operator["role"],
+        )
+    except cases.BadCaseField as exc:
+        raise HTTPException(
+            status_code=422, detail={"code": "bad_case_field", "message": str(exc)}
+        ) from exc
+    priority, source = cases.effective_priority(row, summary.get("urgency"))
+    return {
+        "case": {**row, "priority": priority, "priority_source": source},
+        "operator": operator["name"],
+        "operator_role": operator["role"],
+    }
+
+
+@app.get("/tickets/{thread_id}/comments")
+def list_comments(
+    thread_id: str, limit: int = Query(default=100, ge=1, le=500)
+) -> dict[str, Any]:
+    """The human side of a case, newest first."""
+    rows = cases.comments(thread_id, limit=limit)
+    return {"count": len(rows), "comments": rows, "thread_id": thread_id}
+
+
+@app.post("/tickets/{thread_id}/comments", dependencies=[Depends(require_demo_token)])
+def add_comment(thread_id: str, payload: CommentIn, request: Request) -> dict[str, Any]:
+    operator = require_operator(request, "reviewer")
+    if not _agent().state_summary(thread_id).get("found"):
+        raise HTTPException(status_code=404, detail=f"thread {thread_id!r} not found")
+    try:
+        row = cases.add_comment(
+            thread_id,
+            payload.body,
+            author=operator["name"],
+            role=operator["role"],
+            kind=payload.kind,
+        )
+    except cases.BadCaseField as exc:
+        raise HTTPException(
+            status_code=422, detail={"code": "bad_case_field", "message": str(exc)}
+        ) from exc
+    return {"comment": row, "operator": operator["name"], "operator_role": operator["role"]}
+
+
 @app.get("/audit")
 def read_audit(
     limit: int = Query(default=100, ge=1, le=500),
@@ -553,7 +879,12 @@ def read_audit(
 
 @app.get("/tickets/{thread_id}")
 def get_ticket(thread_id: str) -> dict[str, Any]:
+    """One thread: the graph state, plus who owns it and what people said."""
     summary = _agent().state_summary(thread_id)
     if not summary.get("found"):
         raise HTTPException(status_code=404, detail=f"thread {thread_id!r} not found")
+    case = cases.for_thread(thread_id)
+    priority, source = cases.effective_priority(case, summary.get("urgency"))
+    summary["case"] = {**case, "priority": priority, "priority_source": source}
+    summary["comments"] = cases.comments(thread_id, limit=200)
     return summary

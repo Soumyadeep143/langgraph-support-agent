@@ -2,6 +2,7 @@ import React, { useMemo } from 'react'
 import Icon from '../components/icons.jsx'
 import { Badge, Banner, Bars, Button, Card, CardHeader, Donut, EmptyState, Kpi, SkeletonRows, StatusBadge } from '../components/ui.jsx'
 import { ApiLoading, ApiUnreachable, ApiWaking, RealEmpty } from '../components/ApiState.jsx'
+import OpsMetrics from '../components/OpsMetrics.jsx'
 import { compactAge, label, money, relativeTime, truncate } from '../lib/format.js'
 
 const STATUS_COLORS = {
@@ -289,6 +290,8 @@ export default function Overview({ tickets, loading, error, slow, waitedSeconds,
               </div>
             </Card>
           </div>
+
+          <OpsMetrics />
 
           <Card>
             <CardHeader

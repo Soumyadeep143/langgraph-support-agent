@@ -120,3 +120,19 @@ first paint and the skeleton-to-content swap in the KPI row.
   behaviour is currently wrong.
 - No visual-regression baseline is stored; screenshots are produced and inspected
   per run.
+
+
+## P1: the case layer
+
+Measured on 14 December 2026 against a local API with the stub provider.
+
+- Backend: **212 tests pass**, coverage **90.38%**, `mypy` clean, `ruff` clean.
+  New file `tests/test_cases.py` covers assignment, priority (set and derived),
+  unassignment, validation, the server-side filters and facets, sorting, comments,
+  the decision reason, the role ladder, the approval queue, the metrics and
+  durability across a fresh store instance.
+- Playwright: **43 passed, 5 skipped** across the desktop and mobile projects.
+  The skips are the two account-dependent tests (this run had no accounts
+  configured) and, on mobile, one refund-pool exhaustion.
+- New `frontend/e2e/inbox.spec.js` asserts each case-layer action twice: once on
+  the screen and once through the API, so a green run means the record changed.

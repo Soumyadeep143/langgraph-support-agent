@@ -107,9 +107,17 @@ reached, so a silent fallback is visible rather than guessed at.
   after `efd52d7` produced no deployment record at all. The last check, at
   20:38Z on 13 December, found the newest deployment still `efd52d7` while
   `4017803` had been on main since 19:37:59Z.
-- **Console deploys stopped landing on 13 December.** Pushes to `main` produce no
-  Vercel deployment record of any kind, while the project still reports itself
-  linked to the right repo and branch. Commits `bc4e242`, `52722a9`, `b00dc40`,
+- **Console deploys are refused by an account build rate limit.** Pushes to
+  `main` produce no Vercel deployment record of any kind, while the project still
+  reports itself linked to the right repo and branch. GitHub's commit status on
+  each pushed SHA says why: context `Vercel`, state `failure`, description
+  "Deployment rate limited - retry in 24 hours.", target
+  `https://vercel.com/soumyadeep143s-projects?upgradeToPro=build-rate-limit`. The
+  last build that ran was `efd52d7` at 18:34:46Z on 13 December; `bc4e242` at
+  19:32:57Z was the first refusal, and every push since has been received and
+  refused. **Operational lesson: the deployment list is not a health check - the
+  commit status on the pushed SHA is.** A refused build creates no deployment
+  record, so "no deployment of any kind" looks identical to a broken link. Commits `bc4e242`, `52722a9`, `b00dc40`,
   `f27175d`, `efd52d7` and later sit on main and none of them deployed. This is a
   Vercel-side integration failure for this repo, cause unverified: the repo's
   GitHub App deliveries do not appear in `/repos/.../hooks` on a healthy repo

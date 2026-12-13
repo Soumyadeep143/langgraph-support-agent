@@ -6,6 +6,8 @@ import Composer from './components/Composer.jsx'
 import ColdStartNotice from './components/ColdStart.jsx'
 import { Button, Sheet, SkeletonRows, Toasts } from './components/ui.jsx'
 import { useAsync, useElapsed, useMediaQuery, usePolling, usePrefersReducedMotion, useSlow } from './lib/hooks.js'
+import { useSession } from './lib/session.js'
+import Approvals from './views/Approvals.jsx'
 import Overview from './views/Overview.jsx'
 import Queue from './views/Queue.jsx'
 import TicketView from './views/TicketView.jsx'
@@ -16,6 +18,7 @@ const System = lazy(() => import('./views/System.jsx'))
 const NAV = [
   { key: 'overview', label: 'Overview', icon: 'overview', title: 'Operations overview', subtitle: 'Queue health and what needs a decision' },
   { key: 'queue', label: 'Queue', icon: 'queue', title: 'Ticket queue', subtitle: 'Every thread in the checkpointer' },
+  { key: 'approvals', label: 'Approvals', icon: 'check', title: 'Approval queue', subtitle: 'What is waiting on a person, longest wait first' },
   { key: 'workflow', label: 'Workflow', icon: 'workflow', title: 'Workflow', subtitle: 'The graph, as the service runs it' },
   { key: 'system', label: 'System', icon: 'system', title: 'System', subtitle: 'Service, tools and limits' },
 ]
@@ -74,6 +77,15 @@ export default function App() {
   const deployment = useAsync(() => api.config(), [])
   const graph = useAsync(() => api.graph(), [])
   const tickets = useAsync(() => api.listTickets({ limit: 60 }), [])
+
+  const { session } = useSession()
+  // Who may change a case. A signed-in reviewer or approver can; on the public
+  // demo the served operator token is an approver, so a visitor can try it. A
+  // viewer sees the same controls disabled, with the reason on the control.
+  // Declared after `deployment`, which it reads.
+  const canEditCases =
+    ['reviewer', 'approver', 'admin'].includes(session?.role) ||
+    Boolean(deployment.data?.demo_open_approvals)
 
   usePolling(health.reload, 45000)
   usePolling(tickets.reload, 25000)
@@ -231,14 +243,16 @@ export default function App() {
                 >
                   {route.name === 'queue' ? (
                     <Queue
-                      tickets={tickets.data}
-                      loading={tickets.loading}
-                      error={tickets.error}
-                      slow={ticketsSlow}
-                      waitedSeconds={ticketsWait}
                       onOpenTicket={(id) => navigate('ticket', id)}
                       onNewTicket={() => setComposerOpen(true)}
-                      onRefresh={tickets.reload}
+                      notify={notify}
+                      operator={deployment.data?.operator_name || session?.name || null}
+                      canEdit={canEditCases}
+                    />
+                  ) : route.name === 'approvals' ? (
+                    <Approvals
+                      onOpenTicket={(id) => navigate('ticket', id)}
+                      onNewTicket={() => setComposerOpen(true)}
                     />
                   ) : route.name === 'ticket' ? (
                     <TicketView
@@ -247,8 +261,9 @@ export default function App() {
                       onBack={() => navigate('queue')}
                       notify={notify}
                       onChanged={tickets.reload}
-                      operator={deployment.data?.operator_name || null}
+                      operator={deployment.data?.operator_name || session?.name || null}
                       demoOpen={Boolean(deployment.data?.demo_open_approvals)}
+                      canEdit={canEditCases}
                     />
                   ) : route.name === 'workflow' ? (
                     <Suspense fallback={<ViewFallback />}>

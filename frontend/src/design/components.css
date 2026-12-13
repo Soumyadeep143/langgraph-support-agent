@@ -1025,3 +1025,107 @@ a.tiny {
   text-decoration: underline;
   text-underline-offset: 2px;
 }
+
+/* ------------------------------------------- inbox filters, case controls */
+.filter-row {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  flex-wrap: wrap;
+  padding: 0 0 var(--sp-3);
+}
+
+.filter-label {
+  font-size: var(--fs-xs);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-faint);
+}
+
+.chip-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 4px 10px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface-2);
+  color: var(--text-muted);
+  font-size: var(--fs-xs);
+  cursor: pointer;
+  transition: border-color var(--dur-1) var(--ease), color var(--dur-1) var(--ease),
+    background var(--dur-1) var(--ease);
+}
+
+.chip-toggle:hover {
+  border-color: var(--line-strong);
+  color: var(--text);
+}
+
+.chip-toggle[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: var(--surface-3);
+  color: var(--text);
+}
+
+.chip-count {
+  font-variant-numeric: tabular-nums;
+  opacity: 0.75;
+  font-size: 11px;
+}
+
+.link-button {
+  background: none;
+  border: 0;
+  padding: 4px 2px;
+  color: var(--accent);
+  font-size: var(--fs-xs);
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.field-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.input-sm {
+  min-height: 32px;
+  padding: 4px 8px;
+  font-size: var(--fs-xs);
+  width: auto;
+}
+
+.case-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.case-controls.is-compact {
+  gap: 4px;
+}
+
+.case-controls .input-sm {
+  min-width: 104px;
+}
+
+.queue-card.is-static {
+  cursor: default;
+}
+
+.queue-card-main {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}

@@ -30,6 +30,8 @@ from .config import state_dir
 
 AUDIT_TABLE = "decision_audit"
 ESCALATION_TABLE = "decision_escalations"
+CASE_TABLE = "case_records"
+COMMENT_TABLE = "case_comments"
 
 
 def _now() -> str:
@@ -50,6 +52,18 @@ class DecisionStore(Protocol):
     def get_escalation(self, thread_id: str) -> dict[str, Any] | None: ...
 
     def all_escalations(self) -> dict[str, dict[str, Any]]: ...
+
+    def upsert_case(self, thread_id: str, fields: dict[str, Any], by: str) -> dict[str, Any]: ...
+
+    def get_case(self, thread_id: str) -> dict[str, Any] | None: ...
+
+    def all_cases(self) -> dict[str, dict[str, Any]]: ...
+
+    def record_comment(self, row: dict[str, Any]) -> dict[str, Any]: ...
+
+    def read_comments(
+        self, thread_id: str | None = None, limit: int = 200
+    ) -> list[dict[str, Any]]: ...
 
 
 class FileDecisionStore:
@@ -128,6 +142,74 @@ class FileDecisionStore:
     def all_escalations(self) -> dict[str, dict[str, Any]]:
         return self._read_escalations()
 
+    @property
+    def case_path(self) -> Path:
+        return self._dir / "cases.json"
+
+    @property
+    def comment_path(self) -> Path:
+        return self._dir / "comments.jsonl"
+
+    def _read_cases(self) -> dict[str, dict[str, Any]]:
+        path = self.case_path
+        if not path.exists():
+            return {}
+        try:
+            return json.loads(path.read_text(encoding="utf-8")) or {}
+        except (OSError, json.JSONDecodeError):
+            return {}
+
+    def upsert_case(self, thread_id: str, fields: dict[str, Any], by: str) -> dict[str, Any]:
+        with self._lock:
+            data = self._read_cases()
+            row = {**data.get(thread_id, {}), **fields, "updated_at": _now(), "updated_by": by}
+            data[thread_id] = row
+            path = self.case_path
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(json.dumps(data, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+        return {"thread_id": thread_id, **row}
+
+    def get_case(self, thread_id: str) -> dict[str, Any] | None:
+        row = self._read_cases().get(thread_id)
+        return {"thread_id": thread_id, **row} if row else None
+
+    def all_cases(self) -> dict[str, dict[str, Any]]:
+        return {key: {"thread_id": key, **row} for key, row in self._read_cases().items()}
+
+    def record_comment(self, row: dict[str, Any]) -> dict[str, Any]:
+        written = {"at": _now(), **row}
+        path = self.comment_path
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with self._lock, path.open("a", encoding="utf-8") as handle:
+            handle.write(json.dumps(written, sort_keys=True) + "\n")
+            handle.flush()
+        return written
+
+    def read_comments(
+        self, thread_id: str | None = None, limit: int = 200
+    ) -> list[dict[str, Any]]:
+        path = self.comment_path
+        if not path.exists():
+            return []
+        rows: list[dict[str, Any]] = []
+        try:
+            with path.open("r", encoding="utf-8") as handle:
+                for line in handle:
+                    line = line.strip()
+                    if not line:
+                        continue
+                    try:
+                        row = json.loads(line)
+                    except json.JSONDecodeError:
+                        continue
+                    if thread_id and row.get("thread_id") != thread_id:
+                        continue
+                    rows.append(row)
+        except OSError:
+            return []
+        rows.reverse()
+        return rows[: max(1, int(limit))]
+
 
 class PostgresDecisionStore:
     """Two tables in the checkpoint schema, so decisions outlive the container."""
@@ -187,6 +269,34 @@ class PostgresDecisionStore:
                 )
                 """
             )
+            connection.execute(
+                f"""
+                CREATE TABLE IF NOT EXISTS {CASE_TABLE} (
+                    thread_id text PRIMARY KEY,
+                    assignee text,
+                    priority text,
+                    updated_at timestamptz NOT NULL,
+                    updated_by text NOT NULL
+                )
+                """
+            )
+            connection.execute(
+                f"""
+                CREATE TABLE IF NOT EXISTS {COMMENT_TABLE} (
+                    id text PRIMARY KEY,
+                    thread_id text NOT NULL,
+                    at timestamptz NOT NULL,
+                    author text NOT NULL,
+                    role text NOT NULL,
+                    kind text NOT NULL,
+                    body text NOT NULL
+                )
+                """
+            )
+            connection.execute(
+                f"CREATE INDEX IF NOT EXISTS {COMMENT_TABLE}_thread_idx "
+                f"ON {COMMENT_TABLE} (thread_id, at DESC)"
+            )
             self._ready = True
         return connection
 
@@ -245,6 +355,73 @@ class PostgresDecisionStore:
             ).fetchall()
         return {row["thread_id"]: _escalation_row(row) for row in rows}
 
+    def upsert_case(self, thread_id: str, fields: dict[str, Any], by: str) -> dict[str, Any]:
+        at = _now()
+        with self._lock, self._connect() as connection:
+            connection.execute(
+                f"""
+                INSERT INTO {CASE_TABLE} (thread_id, assignee, priority, updated_at, updated_by)
+                VALUES (%s, %s, %s, %s, %s)
+                ON CONFLICT (thread_id) DO UPDATE SET
+                    assignee = COALESCE(EXCLUDED.assignee, {CASE_TABLE}.assignee),
+                    priority = COALESCE(EXCLUDED.priority, {CASE_TABLE}.priority),
+                    updated_at = EXCLUDED.updated_at,
+                    updated_by = EXCLUDED.updated_by
+                """,
+                (thread_id, fields.get("assignee"), fields.get("priority"), at, by),
+            )
+        return self.get_case(thread_id) or {"thread_id": thread_id, "updated_at": at, "updated_by": by}
+
+    def get_case(self, thread_id: str) -> dict[str, Any] | None:
+        with self._connect() as connection:
+            row = connection.execute(
+                f"SELECT thread_id, assignee, priority, updated_at, updated_by FROM {CASE_TABLE} "
+                "WHERE thread_id = %s",
+                (thread_id,),
+            ).fetchone()
+        return _case_row(row) if row else None
+
+    def all_cases(self) -> dict[str, dict[str, Any]]:
+        with self._connect() as connection:
+            rows = connection.execute(
+                f"SELECT thread_id, assignee, priority, updated_at, updated_by FROM {CASE_TABLE}"
+            ).fetchall()
+        return {row["thread_id"]: _case_row(row) for row in rows}
+
+    def record_comment(self, row: dict[str, Any]) -> dict[str, Any]:
+        written = {"at": _now(), **row}
+        with self._lock, self._connect() as connection:
+            connection.execute(
+                f"""
+                INSERT INTO {COMMENT_TABLE} (id, thread_id, at, author, role, kind, body)
+                VALUES (%s, %s, %s, %s, %s, %s, %s)
+                """,
+                (
+                    written["id"],
+                    written["thread_id"],
+                    written["at"],
+                    written["author"],
+                    written["role"],
+                    written["kind"],
+                    written["body"],
+                ),
+            )
+        return written
+
+    def read_comments(
+        self, thread_id: str | None = None, limit: int = 200
+    ) -> list[dict[str, Any]]:
+        query = f"SELECT id, thread_id, at, author, role, kind, body FROM {COMMENT_TABLE}"
+        params: list[Any] = []
+        if thread_id:
+            query += " WHERE thread_id = %s"
+            params.append(thread_id)
+        query += " ORDER BY at DESC, id DESC LIMIT %s"
+        params.append(max(1, min(int(limit), 1000)))
+        with self._connect() as connection:
+            rows = connection.execute(query, params).fetchall()
+        return [_comment_row(row) for row in rows]
+
 
 def _escalation_row(row: dict[str, Any]) -> dict[str, Any]:
     at = row["at"]
@@ -253,6 +430,30 @@ def _escalation_row(row: dict[str, Any]) -> dict[str, Any]:
         "reason": row["reason"],
         "by": row["handled_by"],
         "at": at.isoformat(timespec="seconds") if hasattr(at, "isoformat") else str(at),
+    }
+
+
+def _case_row(row: dict[str, Any]) -> dict[str, Any]:
+    at = row["updated_at"]
+    return {
+        "thread_id": row["thread_id"],
+        "assignee": row["assignee"],
+        "priority": row["priority"],
+        "updated_at": at.isoformat(timespec="seconds") if hasattr(at, "isoformat") else str(at),
+        "updated_by": row["updated_by"],
+    }
+
+
+def _comment_row(row: dict[str, Any]) -> dict[str, Any]:
+    at = row["at"]
+    return {
+        "id": row["id"],
+        "thread_id": row["thread_id"],
+        "at": at.isoformat(timespec="seconds") if hasattr(at, "isoformat") else str(at),
+        "author": row["author"],
+        "role": row["role"],
+        "kind": row["kind"],
+        "body": row["body"],
     }
 
 

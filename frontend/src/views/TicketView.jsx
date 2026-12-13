@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api, newIdempotencyKey, UPSTREAM } from '../api.js'
 import Icon from '../components/icons.jsx'
 import ApprovalPanel from '../components/ApprovalPanel.jsx'
+import CaseControls from '../components/CaseControls.jsx'
 import ColdStartNotice from '../components/ColdStart.jsx'
 import ToolCalls from '../components/ToolCalls.jsx'
 import Transcript from '../components/Transcript.jsx'
@@ -23,7 +24,7 @@ import { label, money, percent, relativeTime, shortDateTime } from '../lib/forma
 import { useElapsed, useSlow } from '../lib/hooks.js'
 import { ApiUnreachable, ApiWaking } from '../components/ApiState.jsx'
 
-export default function TicketView({ threadId, spec, onBack, notify, onChanged, operator, demoOpen }) {
+export default function TicketView({ threadId, spec, onBack, notify, onChanged, operator, demoOpen, canEdit = true }) {
   const [summary, setSummary] = useState(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(null)
@@ -36,6 +37,9 @@ export default function TicketView({ threadId, spec, onBack, notify, onChanged, 
   const [showRaw, setShowRaw] = useState(false)
   const [audit, setAudit] = useState(null)
   const [escalating, setEscalating] = useState(false)
+  const [commentDraft, setCommentDraft] = useState('')
+  const [commenting, setCommenting] = useState(false)
+  const [commentError, setCommentError] = useState(null)
   const waking = useSlow(deciding || sending)
   const loadSlow = useSlow(loading && !summary)
   const loadWaited = useElapsed(loading && !summary)
@@ -137,6 +141,25 @@ export default function TicketView({ threadId, spec, onBack, notify, onChanged, 
       notify(err.message, 'error')
     } finally {
       setDeciding(false)
+    }
+  }
+
+  const submitComment = async (event) => {
+    event.preventDefault()
+    const body = commentDraft.trim()
+    if (!body || commenting) return
+    setCommenting(true)
+    setCommentError(null)
+    try {
+      await api.addComment(threadId, { body })
+      setCommentDraft('')
+      await load()
+      notify('Comment added to the case.', 'success')
+    } catch (err) {
+      setCommentError(err)
+      notify(err.message, 'error')
+    } finally {
+      setCommenting(false)
     }
   }
 
@@ -403,6 +426,75 @@ export default function TicketView({ threadId, spec, onBack, notify, onChanged, 
 
           <Card>
             <CardHeader
+              title="Comments and reasons"
+              subtitle={
+                summary?.comments?.length
+                  ? `${summary.comments.length} entr${summary.comments.length === 1 ? 'y' : 'ies'} from people, newest first`
+                  : 'What people said about this case'
+              }
+              icon="queue"
+            />
+            <div className="card-body" style={{ display: 'flex', flexDirection: 'column', gap: 'var(--sp-3)' }}>
+              {summary?.comments?.length ? (
+                <div className="activity">
+                  {summary.comments.map((row) => (
+                    <div className="activity-item" key={row.id}>
+                      <div className="activity-main">
+                        <span className="activity-title">
+                          <strong>{row.author}</strong>
+                          <Badge tone={row.kind === 'decision_reason' ? 'gate' : 'default'}>
+                            {row.kind === 'decision_reason' ? 'decision reason' : 'comment'}
+                          </Badge>
+                          <span className="tiny faint">{row.role}</span>
+                        </span>
+                        <span>{row.body}</span>
+                      </div>
+                      <span className="tiny faint mono">{shortDateTime(row.at)}</span>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <p className="tiny faint" style={{ margin: 0 }}>
+                  Nobody has commented on this case yet. A reason given with a decision is kept here too.
+                </p>
+              )}
+
+              <form onSubmit={submitComment} className="stack" style={{ gap: 8 }}>
+                <label className="field">
+                  <span className="label">Add a comment</span>
+                  <textarea
+                    className="input"
+                    rows={3}
+                    maxLength={2000}
+                    placeholder={canEdit ? 'What did you find out?' : 'Sign in as a reviewer to comment'}
+                    value={commentDraft}
+                    onChange={(event) => setCommentDraft(event.target.value)}
+                    disabled={!canEdit || commenting}
+                  />
+                </label>
+                <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
+                  <Button
+                    type="submit"
+                    size="sm"
+                    icon={commenting ? 'loader' : 'send'}
+                    disabled={!canEdit || commenting || !commentDraft.trim()}
+                    title={canEdit ? undefined : 'A viewer can read a case but cannot change it'}
+                  >
+                    {commenting ? 'Saving…' : 'Save comment'}
+                  </Button>
+                  <span className="tiny faint">
+                    {canEdit
+                      ? 'Recorded against the case and in the audit log, so it outlives this container.'
+                      : 'A viewer can read a case and cannot change it.'}
+                  </span>
+                </div>
+                {commentError ? <Banner tone="danger" icon="alert">{commentError.message}</Banner> : null}
+              </form>
+            </div>
+          </Card>
+
+          <Card>
+            <CardHeader
               title="Execution trace"
               subtitle={sequence.length ? `${sequence.length} nodes visited on this turn` : 'No trace yet'}
               icon="layers"
@@ -444,6 +536,26 @@ export default function TicketView({ threadId, spec, onBack, notify, onChanged, 
         </div>
 
         <aside className="inspector">
+          <Card>
+            <CardHeader title="Case" subtitle="Who owns it, and how urgent it is" icon="ticket" />
+            <div className="card-body">
+              <CaseControls
+                threadId={threadId}
+                caseRow={summary?.case}
+                canEdit={canEdit}
+                operatorName={operator}
+                notify={notify}
+                onChanged={load}
+              />
+              <p className="tiny faint" style={{ marginTop: 10 }}>
+                {summary?.case?.priority_source === 'derived'
+                  ? 'The priority shown comes from the triage urgency. Nobody has set one.'
+                  : 'A person set this priority.'}{' '}
+                {summary?.case?.updated_at ? `Last changed ${relativeTime(summary.case.updated_at)}.` : ''}
+              </p>
+            </div>
+          </Card>
+
           <Card>
             <CardHeader title="Workflow" subtitle="The path this turn took" icon="workflow" />
             <div className="card-body" style={{ padding: 0 }}>

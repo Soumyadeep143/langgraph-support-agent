@@ -12,6 +12,9 @@ in SUPPORT_AGENT_ACCOUNTS as JSON:
     {"priya@example.com": {"name": "Priya Raman", "role": "approver",
                            "password_hash": "scrypt$<salt>$<hash>"}}
 
+Roles are a ladder: viewer reads, reviewer assigns and comments, approver also
+decides, admin also manages. A role can do everything the ones below it can.
+
 `python -m support_agent.accounts hash <password>` prints a hash to paste in.
 With no accounts configured the deployment keeps working on the shared operator
 token, and /config says which mode it is in.
@@ -29,7 +32,7 @@ import time
 from typing import Any
 
 SESSION_TTL_SECONDS = 12 * 60 * 60
-_ROLES = {"viewer": 0, "approver": 1, "admin": 2}
+_ROLES = {"viewer": 0, "reviewer": 1, "approver": 2, "admin": 3}
 
 
 def hash_password(password: str, *, salt: bytes | None = None) -> str:
