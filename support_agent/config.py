@@ -159,7 +159,9 @@ def build_commit() -> str | None:
     Render sets RENDER_GIT_COMMIT on every deploy, so a report can name the
     exact code a live response came from instead of inferring it.
     """
-    value = (os.environ.get("SUPPORT_AGENT_COMMIT") or os.environ.get("RENDER_GIT_COMMIT") or "").strip()
+    value = (
+        os.environ.get("SUPPORT_AGENT_COMMIT") or os.environ.get("RENDER_GIT_COMMIT") or ""
+    ).strip()
     return value[:12] or None
 
 

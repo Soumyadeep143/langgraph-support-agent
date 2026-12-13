@@ -84,7 +84,11 @@ def _issue_refund_live(order_id: str, amount: float, reason: str, approver: str)
         raise RuntimeError(f"the refund provider did not confirm the refund: {exc}") from exc
 
     reference = body.get("id") or body.get("refund_id")
-    if not reference or str(body.get("status", "")).lower() not in {"succeeded", "issued", "confirmed"}:
+    if not reference or str(body.get("status", "")).lower() not in {
+        "succeeded",
+        "issued",
+        "confirmed",
+    }:
         raise RuntimeError(
             f"the refund provider answered without a confirmation: {json.dumps(body)[:300]}"
         )
