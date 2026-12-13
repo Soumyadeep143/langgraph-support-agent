@@ -60,6 +60,8 @@ export default function ApprovalPanel({
   const accountsEnabled = Boolean(deployment?.accounts_enabled)
   const { session, signIn, signOut } = useSession()
   const needsIdentity = accountsEnabled && !session
+  const roleCanDecide = !session || session.role === 'approver' || session.role === 'admin'
+  const canDecide = !needsIdentity && roleCanDecide
   const operatorName = operator || deployment?.operator_name || null
 
   if (!pending) return null
@@ -179,6 +181,11 @@ export default function ApprovalPanel({
         {session ? (
           <p className="tiny muted" style={{ margin: 0 }}>
             Signed in as <strong>{session.name}</strong> ({session.role}).{' '}
+            {roleCanDecide ? null : (
+              <span style={{ color: 'var(--warn)' }}>
+                A {session.role} can read this thread but cannot decide it; ask an approver to sign in.
+              </span>
+            )}{' '}
             <button type="button" className="linkish" onClick={signOut}>
               Sign out
             </button>
@@ -202,7 +209,7 @@ export default function ApprovalPanel({
             size="lg"
             icon={deciding ? undefined : 'check'}
             onClick={() => onDecide('approved', approver.trim() || null, note.trim() || null)}
-            disabled={deciding || needsIdentity}
+            disabled={deciding || !canDecide}
           >
             {deciding ? 'Resuming the graph…' : 'Approve and execute'}
           </Button>
@@ -211,7 +218,7 @@ export default function ApprovalPanel({
             size="lg"
             icon="x"
             onClick={() => onDecide('rejected', approver.trim() || null, note.trim() || null)}
-            disabled={deciding || needsIdentity}
+            disabled={deciding || !canDecide}
           >
             Reject
           </Button>

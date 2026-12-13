@@ -153,3 +153,30 @@ test('with accounts enabled, approving needs a signed-in operator', async ({ pag
   await expect(page.getByText(/signed in as/i)).toBeVisible({ timeout: 20000 })
   await expect(page.getByRole('button', { name: 'Approve and execute', exact: true })).toBeEnabled()
 })
+
+test('a viewer session leaves the decision buttons inert and the thread parked', async ({ page, request }) => {
+  const config = await (await request.get('/api/config')).json()
+  test.skip(!config.accounts_enabled, 'this API has no accounts configured')
+
+  const threadId = `t-e2e-viewer-${Date.now().toString(36)}`
+  for (const order of ['ORD-1007', 'ORD-1009', 'ORD-1006', 'ORD-1001', 'ORD-1005', 'ORD-1011']) {
+    const turn = await (
+      await request.post('/api/tickets', {
+        data: { message: `I want a refund for ${order}, the item arrived damaged.`, thread_id: threadId },
+        headers: { 'X-Demo-Token': config.demo_token },
+      })
+    ).json()
+    if (turn.status === 'awaiting_approval') break
+  }
+
+  await page.goto(`/#/tickets/${threadId}`)
+  await page.getByLabel('Operator email').fill(process.env.E2E_VIEWER_EMAIL || 'watch@example.com')
+  await page.getByLabel('Password').fill(process.env.E2E_VIEWER_PASSWORD || 'correct horse battery staple')
+  await page.getByRole('button', { name: /sign in/i }).click()
+
+  await expect(page.getByText(/cannot decide it/i)).toBeVisible({ timeout: 20000 })
+  await expect(page.getByRole('button', { name: 'Approve and execute', exact: true })).toBeDisabled()
+
+  const state = await (await request.get(`/api/tickets/${threadId}`)).json()
+  expect(state.status).toBe('awaiting_approval')
+})

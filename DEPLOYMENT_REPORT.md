@@ -101,3 +101,12 @@ reached, so a silent fallback is visible rather than guessed at.
 - The console's security headers (CSP, nosniff, referrer policy, DENY framing,
   permissions policy) are in `frontend/vercel.json` and verified against the
   built app locally, but they are only live once a Vercel deployment lands.
+- **Console deploys stopped landing on 13 December.** Pushes to `main` produce no
+  Vercel deployment record of any kind, while the project still reports itself
+  linked to the right repo and branch. Commits `bc4e242`, `52722a9`, `b00dc40`,
+  `f27175d`, `efd52d7` and later sit on main and none of them deployed. This is a
+  Vercel-side integration failure for this repo, cause unverified: the repo's
+  GitHub App deliveries do not appear in `/repos/.../hooks` on a healthy repo
+  either, so a zero hook count proves nothing. Deployment by Vercel API was used
+  earlier in the night and is now stopped, because that path is quota-gated
+  separately from git.
