@@ -50,6 +50,7 @@ target - MISSING absent - BLOCKED needs credentials or a decision - N/A not need
 | Tables | Real table at >=900px, card list below it (not a shrunk table) | PASS |
 | Workflow canvas | Full canvas >=641px, ordered step list below it and in the narrow inspector column | PASS |
 | Reduced motion | `prefers-reduced-motion` disables transitions, the gate pulse and the skeleton shimmer | PASS |
+| Connection states | Unreachable, slow and empty render as three different panels, each with a retry where a retry helps; forced in `e2e/states.spec.js` and the same spec fails on the previous live build | PASS |
 
 ## Performance and accessibility (measured, not estimated)
 

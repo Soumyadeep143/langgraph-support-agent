@@ -204,6 +204,14 @@ dev server at the deployed API instead. In production the browser only calls
 `/api/*`, which `frontend/vercel.json` rewrites to the Render service, so no
 cross-origin request is made and the API needs no CORS middleware.
 
+The console keeps three situations apart on purpose, because they used to look
+identical and "0 threads" reads as an empty product rather than an unreachable
+service: an unreachable API (a red panel naming the error, with a retry), a
+sleeping free instance (an amber panel saying it is waiting, with the seconds
+elapsed), and a genuinely empty queue (one panel saying the service answered and
+holds nothing, with the first-ticket action). `frontend/e2e/states.spec.js`
+forces all three in the browser instead of describing them.
+
 An approval that sits past its SLA says so, with the real age: `GET /tickets`
 returns `pending_age_seconds` and `overdue` against `SUPPORT_AGENT_APPROVAL_SLA_MINUTES`
 (default 30). "Hand this to a person" records a hand-off through
