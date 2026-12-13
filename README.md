@@ -2,14 +2,23 @@
 
 <p align="center">
   <img alt="python" src="https://img.shields.io/badge/python-3.10%2B-blue">
-  <img alt="tests" src="https://img.shields.io/badge/tests-116%20passing-brightgreen">
-  <img alt="coverage" src="https://img.shields.io/badge/coverage-92.6%25-brightgreen">
+  <img alt="tests" src="https://img.shields.io/badge/tests-243%20passing-brightgreen">
+  <img alt="coverage" src="https://img.shields.io/badge/coverage-90.3%25-brightgreen">
   <img alt="eval" src="https://img.shields.io/badge/eval-30%2F30%20cases-brightgreen">
   <img alt="license: MIT" src="https://img.shields.io/badge/license-MIT-green">
   <img alt="last commit" src="https://img.shields.io/github/last-commit/Soumyadeep143/langgraph-support-agent">
 </p>
 
-**A support agent that reads a ticket, calls the right tools, and stops at a human before it refunds, credits or cancels anything.** One LangGraph state graph, six LangChain tools, memory per conversation, a FastAPI service and a CLI, a 30-case eval suite and 116 tests at 92.6% coverage. It runs with no API key at all.
+**A support agent that reads a ticket, calls the right tools, and stops at a human before it refunds, credits or cancels anything.** One LangGraph state graph, six LangChain tools, memory per conversation, a FastAPI service and a CLI, a 30-case eval suite and 243 tests at 90.3% coverage. It runs with no API key at all.
+
+> **One instance, or change two things first.** This service is correct on one
+> instance. On more than one, the approval gate needs a Postgres advisory lock
+> (two processes would each hold their own per-thread lock, and two simultaneous
+> decisions could both resume the graph) and the case layer needs a database
+> (cases, comments, priorities, escalations and the audit log are JSON files in
+> the container when no database is configured, so each instance would keep its
+> own). `ARCHITECTURE.md` has the details.
+
 
 ```
 $ python -m support_agent.cli ticket --message "I want a refund for ORD-1007, the lamp arrived damaged."
@@ -33,6 +42,7 @@ Nothing has been executed. Approve or reject with:
 ```
 
 ## Why this exists
+
 
 Support queues mix five different jobs: answer a question, look something up, apply a policy, move money, hand the customer to a person. One LLM call with a pile of tools in front of it does all five badly. It guesses when a lookup comes back empty, refunds the wrong order when the customer says "the last one", and there is no point in the trace where you can say "stop, a human decides this".
 
