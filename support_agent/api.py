@@ -24,7 +24,7 @@ Operational behaviour
 from __future__ import annotations
 
 import time
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from typing import Any, Literal
 
@@ -73,7 +73,9 @@ app = FastAPI(
 
 
 @app.middleware("http")
-async def request_context(request: Request, call_next) -> Response:
+async def request_context(
+    request: Request, call_next: Callable[[Request], Awaitable[Response]]
+) -> Response:
     request_id = set_request_id(request.headers.get(REQUEST_ID_HEADER))
     started = time.perf_counter()
     log.info(

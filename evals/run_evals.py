@@ -32,6 +32,10 @@ import os
 import sys
 import tempfile
 from pathlib import Path
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from support_agent.service import SupportAgent, TurnResult
 
 ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_CASES = Path(__file__).resolve().parent / "cases.jsonl"
@@ -48,7 +52,7 @@ def prepare_environment(state_dir: str) -> None:
         sys.path.insert(0, str(ROOT))
 
 
-def load_cases(path: Path, limit: int | None = None) -> list[dict]:
+def load_cases(path: Path, limit: int | None = None) -> list[dict[str, Any]]:
     cases = []
     with path.open(encoding="utf-8") as handle:
         for line in handle:
@@ -58,14 +62,16 @@ def load_cases(path: Path, limit: int | None = None) -> list[dict]:
     return cases[:limit] if limit else cases
 
 
-def run_case(agent, case: dict) -> dict:
+def run_case(agent: SupportAgent, case: dict[str, Any]) -> dict[str, Any]:
     from support_agent.tools.store import reset_store
 
     reset_store()  # every case starts from the fixture data
     thread_id = f"eval-{case['id']}"
-    result = None
+    result: TurnResult | None = None
     for turn in case["turns"]:
         result = agent.handle_message(thread_id, turn, case.get("customer_email"))
+    if result is None:
+        raise ValueError(f"case {case['id']} has no turns")
 
     gate_observed = result.status == "awaiting_approval"
     pre_decision_tools = list(result.tools_called)
@@ -119,7 +125,7 @@ def run_case(agent, case: dict) -> dict:
     }
 
 
-def summarise(results: list[dict]) -> dict:
+def summarise(results: list[dict[str, Any]]) -> dict[str, Any]:
     total = len(results)
     passed = sum(1 for item in results if item["passed"])
     per_check: dict[str, list[int]] = {}
@@ -140,7 +146,9 @@ def summarise(results: list[dict]) -> dict:
     }
 
 
-def print_table(results: list[dict], summary: dict, provider: str, clock: str) -> None:
+def print_table(
+    results: list[dict[str, Any]], summary: dict[str, Any], provider: str, clock: str
+) -> None:
     print("LangGraph support-triage agent - eval suite")
     print(f"provider: {provider}   frozen clock: {clock}   cases: {summary['cases']}\n")
     header = f"{'id':<5} {'scenario':<44} {'intent':<6} {'tools':<5} {'status':<6} {'gate':<4} {'order':<5} {'cit':<3} result"
@@ -184,7 +192,7 @@ def print_table(results: list[dict], summary: dict, provider: str, clock: str) -
     )
 
 
-def print_markdown(results: list[dict], summary: dict) -> None:
+def print_markdown(results: list[dict[str, Any]], summary: dict[str, Any]) -> None:
     print("| # | Case | Ticket (trimmed) | Expected route | Expected tools | Gate | Result |")
     print("|---|------|------------------|----------------|----------------|------|--------|")
     for item in results:

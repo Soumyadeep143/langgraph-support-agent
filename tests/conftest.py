@@ -10,6 +10,8 @@ from __future__ import annotations
 
 import os
 import tempfile
+from collections.abc import Iterator
+from typing import Any
 
 os.environ.setdefault("SUPPORT_AGENT_NOW", "2026-12-13T10:00:00+05:30")
 os.environ["SUPPORT_AGENT_CHECKPOINTER"] = "memory"
@@ -20,7 +22,7 @@ import pytest  # noqa: E402
 
 
 @pytest.fixture(autouse=True)
-def clean_state():
+def clean_state() -> Iterator[None]:
     """Fresh fixtures, customer memory and agent for every test."""
     from support_agent.memory import reset_customer_memory
     from support_agent.service import reset_agent
@@ -36,7 +38,7 @@ def clean_state():
 
 
 @pytest.fixture()
-def agent():
+def agent() -> Any:
     from support_agent.service import SupportAgent
 
     return SupportAgent()

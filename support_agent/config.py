@@ -11,6 +11,7 @@ import os
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from typing import Any
 
 PACKAGE_ROOT = Path(__file__).resolve().parent
 REPO_ROOT = PACKAGE_ROOT.parent
@@ -127,7 +128,7 @@ def llm_settings() -> LLMSettings:
     return LLMSettings(forced, model, api_key, base_url, timeout, gemini_base_url=gemini_base)
 
 
-def settings_summary() -> dict:
+def settings_summary() -> dict[str, Any]:
     settings = llm_settings()
     return {
         "provider": settings.provider,

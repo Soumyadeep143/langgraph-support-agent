@@ -34,7 +34,7 @@ def score_articles(
     if not query_tokens:
         return []
 
-    documents = []
+    documents: list[dict[str, Any]] = []
     for article in articles:
         title_tags = " ".join([article.get("title", "")] + list(article.get("tags", [])))
         documents.append(
@@ -54,7 +54,7 @@ def score_articles(
         idf[token] = math.log((1 + total) / (1 + df)) + 1.0
 
     denominator = sum(idf[t] * TITLE_WEIGHT for t in query_tokens) or 1.0
-    scored = []
+    scored: list[dict[str, Any]] = []
     for doc in documents:
         raw = 0.0
         for token in query_tokens:

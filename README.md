@@ -2,13 +2,14 @@
 
 <p align="center">
   <img alt="python" src="https://img.shields.io/badge/python-3.10%2B-blue">
-  <img alt="tests" src="https://img.shields.io/badge/tests-100%20passing-brightgreen">
+  <img alt="tests" src="https://img.shields.io/badge/tests-116%20passing-brightgreen">
+  <img alt="coverage" src="https://img.shields.io/badge/coverage-92.6%25-brightgreen">
   <img alt="eval" src="https://img.shields.io/badge/eval-30%2F30%20cases-brightgreen">
   <img alt="license: MIT" src="https://img.shields.io/badge/license-MIT-green">
   <img alt="last commit" src="https://img.shields.io/github/last-commit/Soumyadeep143/langgraph-support-agent">
 </p>
 
-**A support agent that reads a ticket, calls the right tools, and stops at a human before it refunds, credits or cancels anything.** One LangGraph state graph, six LangChain tools, memory per conversation, a FastAPI service and a CLI, a 30-case eval suite and 100 tests. It runs with no API key at all.
+**A support agent that reads a ticket, calls the right tools, and stops at a human before it refunds, credits or cancels anything.** One LangGraph state graph, six LangChain tools, memory per conversation, a FastAPI service and a CLI, a 30-case eval suite and 116 tests at 92.6% coverage. It runs with no API key at all.
 
 ```
 $ python -m support_agent.cli ticket --message "I want a refund for ORD-1007, the lamp arrived damaged."
@@ -164,9 +165,11 @@ curl -s localhost:8000/tickets -H 'content-type: application/json' \
 curl -s localhost:8000/tickets/demo/approval -H 'content-type: application/json' \
   -d '{"decision":"approved","approver":"ops-lead"}'
 
-# eval suite and tests
+# eval suite, tests, types, lint
 python evals/run_evals.py
 python -m pytest tests -q
+python -m mypy
+python -m ruff check . && python -m ruff format --check .
 ```
 
 Docker, if you prefer a container:
@@ -179,6 +182,37 @@ docker build -t support-agent .    # multi-stage, slim base, non-root user
 Optional: copy `.env.example` to `.env` to set a provider key. `make test`, `make eval`, `make lint`, `make chat`, `make api` wrap the common commands.
 
 Useful flags: `ticket --json` prints the whole turn (intent, tool calls, tool results, pending action, reply). `run_evals.py --markdown` regenerates the table below, `--json` emits machine-readable results, `--strict` exits non-zero if a case fails.
+
+## Deploy
+
+The image is self-contained: the package, the fixtures and a writable state directory,
+running as an unprivileged user with a healthcheck on `/health`.
+
+```bash
+docker build -t support-agent .
+docker run --rm -p 8000:8000 \
+  -e SUPPORT_AGENT_PROVIDER=auto \
+  -e GROQ_API_KEY="<your key>" \
+  -v support-state:/app/var \
+  support-agent
+```
+
+```bash
+docker compose up --build        # same thing with the volume and env wired up
+```
+
+On a free host this works as a single web service: point it at the Dockerfile, expose port
+8000, and set the provider key as a secret. Honest notes about free tiers:
+
+- **One replica, not two.** The SQLite checkpointer is single-writer, so a second replica
+  would not see the first one's threads. Scale out only after moving the checkpointer to a
+  shared store, which `build_checkpointer` already allows.
+- **Free tiers sleep.** An idle service gets suspended, and the first request after that
+  pays a cold start of several seconds. Fine for a demo link, not for a queue.
+- **Disk is usually ephemeral.** Without a mounted volume every deploy starts empty, so
+  staged approvals and customer memory vanish. Mount one if the host offers it.
+- **No secrets in the image.** Pass keys as environment variables or platform secrets;
+  nothing in the image or the repository contains one.
 
 ## Eval results
 
@@ -227,6 +261,42 @@ Reproduce with `python evals/run_evals.py`. The table above is the output of `py
 
 Two cases encode judgement rather than keyword matching. `c27` is a refund request that also says "escalate this", and it goes to a human, because the customer asked for one. `c13` is an ambiguous order on a three-order account, which must ask which order and stage nothing.
 
+## Tests and quality gates
+
+Everything below runs offline with no key, and all of it passes on `main`.
+
+```bash
+python -m pytest tests -q          # 116 tests, 92.6% coverage, floor 90%
+python -m mypy                     # strict, 30 files, no module exclusions
+python -m ruff check .             # lint
+python -m ruff format --check .    # formatting
+python evals/run_evals.py          # 30-case eval suite
+python scripts/smoke.py            # real uvicorn, real HTTP, exits non-zero on failure
+pre-commit run --all-files         # all of the above as one gate
+```
+
+| File | Covers |
+| --- | --- |
+| `tests/test_routing.py` | 27 triage cases, entity extraction, condition inference, every conditional edge |
+| `tests/test_tools.py` | Order resolution paths, the full refund/credit/cancellation policy matrix, KB ranking, escalation |
+| `tests/test_approval_gate.py` | Staging does not execute, approval executes once, rejection leaves the order alone, the gate is the only way in |
+| `tests/test_memory.py` | Cross-turn order resolution, thread isolation, history, customer memory, SQLite persistence across connections |
+| `tests/test_api.py` | Health, tools, the ticket/approval round trip, 409 and 404 paths, lifespan shutdown |
+| `tests/test_cli.py` | Every CLI subcommand, JSON output, the approval hint, the chat loop, `serve` delegation |
+| `tests/test_llm.py` | Both LLM wire formats against a local stub server, and the degrade-to-stub path |
+
+**Coverage is 92.6%** of `support_agent`, measured with `pytest-cov` and enforced at 90% in
+`pyproject.toml`. The uncovered lines are mostly failure branches that are hard to reach
+without a broken provider or a corrupt fixture: the LLM transport error paths, a few
+`KeyError` guards in the store, and two logging branches. Nothing is excluded to inflate the
+number; `support_agent/__main__.py` is the only omission, and it exists to make
+`python -m support_agent` work.
+
+`scripts/smoke.py` catches the wiring problems unit tests cannot: it starts a real
+`uvicorn` process on a free port with a throwaway state directory, calls `/health`, posts a
+refund ticket, confirms it is staged and not executed, approves it, confirms the refund was
+issued, and confirms a second approval returns 409.
+
 ## Design decisions
 
 **The gate is a graph edge, not a flag.** `issue_refund` and `cancel_order` live only in `execute_action`, and the only edge into `execute_action` comes from `approval_gate`. That is checkable, so a test checks it (`test_execute_action_is_only_reachable_through_the_gate`), and `execute_action` independently refuses to run without an approved decision. A boolean would have been easier and would have been wrong the first time someone added a node.
@@ -249,7 +319,7 @@ Two cases encode judgement rather than keyword matching. `c27` is a refund reque
 - **SQLite is single-writer.** Fine for the CLI and one uvicorn worker. Several workers need a shared saver (Postgres) before concurrent writes to one thread are safe, which is why the Dockerfile pins one worker.
 - **Triage thresholds are tuned to this catalogue.** Adding intents means adding cases to `evals/cases.jsonl` first. The rule scorer is a fallback, not a classifier to scale.
 - **Python 3.12 and the Docker image are untested here.** Everything in this repo was built and run on Python 3.10. The Dockerfile targets 3.12 and was not built in this environment, so treat the image as unverified until the first real `docker build` runs.
-- **No CI pipeline yet.** The repo ships the ruff config, the pinned dev requirements and the `make` targets a pipeline would run, but the workflow file is not committed.
+- **No CI pipeline yet.** The repo ships every check a pipeline would run (ruff, mypy strict, pytest with a coverage floor, the eval suite, the smoke test) behind `make` targets and pre-commit, but the workflow file is not committed.
 - **The reply text is templated in stub mode.** Grounded in tool results and citing articles, but not a model. Set a key to see model-written replies over the same facts.
 - **Next features, in order of value:** a real ledger integration for credits, an approval UI with a queue instead of a CLI call, per-tenant policy files, and a replay tool that reruns a stored thread against a new graph version.
 

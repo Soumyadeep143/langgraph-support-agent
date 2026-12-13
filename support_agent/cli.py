@@ -184,7 +184,7 @@ def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     if getattr(args, "thread", None) is None and args.command == "ticket":
         args.thread = SupportAgent.new_thread_id()
-    return args.func(args)
+    return int(args.func(args))
 
 
 if __name__ == "__main__":

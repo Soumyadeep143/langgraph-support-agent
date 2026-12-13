@@ -20,12 +20,15 @@ def test_eligible_refund_parks_at_the_gate_without_executing() -> None:
 
     assert result.status == "awaiting_approval"
     assert result.requires_approval is True
-    assert result.pending_action["type"] == "refund"
-    assert result.pending_action["amount"] == 89.0
-    assert result.pending_action["order_id"] == "ORD-1007"
+    pending = result.pending_action
+    assert pending is not None
+    assert pending["type"] == "refund"
+    assert pending["amount"] == 89.0
+    assert pending["order_id"] == "ORD-1007"
     assert "approve" in result.response.lower()
     assert "issue_refund" not in result.tools_called
-    assert get_store().get_order("ORD-1007")["refunds"] == []
+    order = get_store().get_order("ORD-1007")
+    assert order is not None and order["refunds"] == []
 
 
 def test_approval_executes_the_refund_exactly_once() -> None:
@@ -37,9 +40,13 @@ def test_approval_executes_the_refund_exactly_once() -> None:
 
     assert result.status == "resolved"
     assert result.tools_called[-1] == "issue_refund"
-    assert result.approval["decision"] == "approved"
-    assert result.approval["approver"] == "ops-lead"
-    refunds = get_store().get_order("ORD-1007")["refunds"]
+    approval = result.approval
+    assert approval is not None
+    assert approval["decision"] == "approved"
+    assert approval["approver"] == "ops-lead"
+    order = get_store().get_order("ORD-1007")
+    assert order is not None
+    refunds = order["refunds"]
     assert len(refunds) == 1
     assert refunds[0]["amount"] == 89.0
     assert refunds[0]["approver"] == "ops-lead"
@@ -56,9 +63,12 @@ def test_rejection_leaves_the_order_untouched() -> None:
     result = agent.resume("gate-3", "rejected", approver="ops-lead", note="address confirmed twice")
 
     assert result.status == "resolved"
-    assert result.approval["decision"] == "rejected"
+    approval = result.approval
+    assert approval is not None
+    assert approval["decision"] == "rejected"
     assert "cancel_order" not in result.tools_called
-    assert get_store().get_order("ORD-1012")["status"] == "processing"
+    order = get_store().get_order("ORD-1012")
+    assert order is not None and order["status"] == "processing"
     assert "did not approve" in result.response
 
 
@@ -95,5 +105,8 @@ def test_gate_node_refuses_to_execute_without_an_approval() -> None:
     result = execute_action(
         {"pending_action": {"type": "refund", "order_id": "ORD-1007", "amount": 89.0}}
     )
-    assert result["action_result"]["status"] == "refused"
-    assert get_store().get_order("ORD-1007")["refunds"] == []
+    action_result = result["action_result"]
+    assert isinstance(action_result, dict)
+    assert action_result["status"] == "refused"
+    order = get_store().get_order("ORD-1007")
+    assert order is not None and order["refunds"] == []

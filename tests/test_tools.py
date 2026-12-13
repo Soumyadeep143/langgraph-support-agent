@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 import pytest
 
 from support_agent.tools import TOOL_MAP
@@ -10,12 +12,16 @@ from support_agent.tools.orders import order_lookup
 from support_agent.tools.refunds import refund_eligibility
 
 
-def lookup(**kwargs):
-    return order_lookup.invoke(kwargs)
+def lookup(**kwargs: Any) -> dict[str, Any]:
+    result = order_lookup.invoke(kwargs)
+    assert isinstance(result, dict)
+    return result
 
 
-def eligibility(**kwargs):
-    return refund_eligibility.invoke(kwargs)
+def eligibility(**kwargs: Any) -> dict[str, Any]:
+    result = refund_eligibility.invoke(kwargs)
+    assert isinstance(result, dict)
+    return result
 
 
 def test_registry_exposes_langchain_tools_with_schemas() -> None:

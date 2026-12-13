@@ -1,4 +1,4 @@
-.PHONY: install test lint eval demo api chat docker clean
+.PHONY: install test coverage lint typecheck eval demo api chat smoke precommit docker clean
 
 install:
 	pip install -r requirements-dev.txt
@@ -6,9 +6,15 @@ install:
 test:
 	python -m pytest tests -q
 
+coverage:
+	python -m pytest tests --cov=support_agent --cov-report=term-missing
+
 lint:
-	ruff check .
-	ruff format --check .
+	python -m ruff check .
+	python -m ruff format --check .
+
+typecheck:
+	python -m mypy
 
 eval:
 	python evals/run_evals.py
@@ -19,13 +25,20 @@ demo:
 		--message "I was charged twice for ORD-1001, please help"
 
 api:
-	uvicorn support_agent.api:app --reload --port 8000
+	python -m uvicorn support_agent.api:app --reload --port 8000
 
 chat:
 	python -m support_agent.cli chat --thread local
+
+smoke:
+	python scripts/smoke.py
+
+precommit:
+	pre-commit run --all-files
 
 docker:
 	docker compose up --build
 
 clean:
-	rm -rf var/*.sqlite var/*.json var/*.jsonl .pytest_cache .ruff_cache **/__pycache__
+	rm -rf var/*.sqlite var/*.json var/*.jsonl .pytest_cache .ruff_cache .mypy_cache .coverage
+	find . -name __pycache__ -type d -prune -exec rm -rf {} +

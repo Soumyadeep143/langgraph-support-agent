@@ -10,8 +10,10 @@ from __future__ import annotations
 
 import json
 import threading
+from collections.abc import Iterator
 from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, HTTPServer
+from typing import Any
 
 import pytest
 
@@ -32,6 +34,7 @@ class _Handler(BaseHTTPRequestHandler):
         payload = json.loads(raw or "{}")
         system = self._system_prompt(payload)
         content = json.dumps(TRIAGE_JSON) if "triage stage" in system else REPLY_TEXT
+        body: dict[str, Any]
         if "candidates" in self.path or "generateContent" in self.path:
             body = {"candidates": [{"content": {"parts": [{"text": content}]}}]}
         else:
@@ -44,18 +47,18 @@ class _Handler(BaseHTTPRequestHandler):
         self.wfile.write(encoded)
 
     @staticmethod
-    def _system_prompt(payload: dict) -> str:
+    def _system_prompt(payload: dict[str, Any]) -> str:
         if "messages" in payload:
-            return payload["messages"][0]["content"]
+            return str(payload["messages"][0]["content"])
         parts = payload.get("systemInstruction", {}).get("parts", [{}])
-        return parts[0].get("text", "")
+        return str(parts[0].get("text", ""))
 
-    def log_message(self, *args) -> None:  # keep pytest output clean
+    def log_message(self, *args: Any) -> None:  # keep pytest output clean
         return
 
 
 @contextmanager
-def stub_server():
+def stub_server() -> Iterator[str]:
     server = HTTPServer(("127.0.0.1", 0), _Handler)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
@@ -67,7 +70,7 @@ def stub_server():
 
 
 @pytest.fixture()
-def openai_provider(monkeypatch):
+def openai_provider(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     with stub_server() as base:
         monkeypatch.setenv("SUPPORT_AGENT_PROVIDER", "openai")
         monkeypatch.setenv("OPENAI_API_KEY", "test-key-not-real")
@@ -80,7 +83,7 @@ def openai_provider(monkeypatch):
 
 
 @pytest.fixture()
-def gemini_provider(monkeypatch):
+def gemini_provider(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     with stub_server() as base:
         monkeypatch.setenv("SUPPORT_AGENT_PROVIDER", "gemini")
         monkeypatch.setenv("GEMINI_API_KEY", "test-key-not-real")
@@ -92,7 +95,7 @@ def gemini_provider(monkeypatch):
         reset_client()
 
 
-def test_openai_compatible_provider_triages_by_llm(openai_provider) -> None:
+def test_openai_compatible_provider_triages_by_llm(openai_provider: None) -> None:
     from support_agent.config import llm_settings
     from support_agent.llm import LLMClient
     from support_agent.triage import triage
@@ -105,7 +108,7 @@ def test_openai_compatible_provider_triages_by_llm(openai_provider) -> None:
     assert result.confidence == 0.91
 
 
-def test_gemini_provider_triages_by_llm(gemini_provider) -> None:
+def test_gemini_provider_triages_by_llm(gemini_provider: None) -> None:
     from support_agent.config import llm_settings
     from support_agent.llm import LLMClient
     from support_agent.triage import triage
@@ -117,7 +120,7 @@ def test_gemini_provider_triages_by_llm(gemini_provider) -> None:
     assert result.intent == "refund_request"
 
 
-def test_graph_uses_the_llm_for_triage_and_the_reply(openai_provider) -> None:
+def test_graph_uses_the_llm_for_triage_and_the_reply(openai_provider: None) -> None:
     from support_agent.service import SupportAgent
 
     agent = SupportAgent()
@@ -131,7 +134,9 @@ def test_graph_uses_the_llm_for_triage_and_the_reply(openai_provider) -> None:
     assert result.order_id == "ORD-1003"
 
 
-def test_a_failing_provider_degrades_to_the_deterministic_path(monkeypatch) -> None:
+def test_a_failing_provider_degrades_to_the_deterministic_path(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     monkeypatch.setenv("SUPPORT_AGENT_PROVIDER", "openai")
     monkeypatch.setenv("OPENAI_API_KEY", "test-key-not-real")
     monkeypatch.setenv("OPENAI_BASE_URL", "http://127.0.0.1:9/v1")  # nothing listens here
@@ -159,7 +164,7 @@ def test_a_failing_provider_degrades_to_the_deterministic_path(monkeypatch) -> N
     reset_client()
 
 
-def test_no_key_means_stub_mode(monkeypatch) -> None:
+def test_no_key_means_stub_mode(monkeypatch: pytest.MonkeyPatch) -> None:
     for name in ("GROQ_API_KEY", "GEMINI_API_KEY", "GOOGLE_API_KEY", "OPENAI_API_KEY"):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("SUPPORT_AGENT_PROVIDER", "auto")
@@ -181,7 +186,7 @@ def test_no_key_means_stub_mode(monkeypatch) -> None:
         ("[1, 2, 3]", None),
     ],
 )
-def test_json_parsing_tolerates_model_chatter(raw: str, expected: dict | None) -> None:
+def test_json_parsing_tolerates_model_chatter(raw: str, expected: dict[str, Any] | None) -> None:
     from support_agent.llm import parse_json_object
 
     assert parse_json_object(raw) == expected

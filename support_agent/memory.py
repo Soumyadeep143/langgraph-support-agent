@@ -24,12 +24,13 @@ import threading
 from pathlib import Path
 from typing import Any
 
+from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.checkpoint.memory import InMemorySaver
 
 from .config import state_dir
 
 
-def build_checkpointer(kind: str | None = None):
+def build_checkpointer(kind: str | None = None) -> BaseCheckpointSaver[Any]:
     """Return a checkpointer: sqlite when available, else in-process memory."""
     choice = (kind or os.environ.get("SUPPORT_AGENT_CHECKPOINTER") or "sqlite").strip().lower()
     if choice in {"memory", "inmemory", "none"}:
@@ -45,7 +46,7 @@ def build_checkpointer(kind: str | None = None):
         return InMemorySaver()
 
 
-def close_checkpointer(checkpointer) -> None:
+def close_checkpointer(checkpointer: BaseCheckpointSaver[Any] | None) -> None:
     """Close the underlying SQLite connection on shutdown, if there is one.
 
     In-process savers have nothing to close; closing the SQLite connection is what

@@ -2,6 +2,10 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
+from pytest import MonkeyPatch
+
 from support_agent.memory import get_customer_memory
 from support_agent.service import SupportAgent
 
@@ -52,3 +56,31 @@ def test_state_summary_reports_pending_action_and_history() -> None:
     assert summary["status"] == "awaiting_approval"
     assert summary["pending_action"]["order_id"] == "ORD-1007"
     assert summary["history"][0]["role"] == "customer"
+
+
+def test_sqlite_checkpointer_survives_a_new_connection(
+    tmp_path: Path, monkeypatch: MonkeyPatch
+) -> None:
+    """The default checkpointer is on disk, so a second process sees the thread."""
+    from support_agent.memory import build_checkpointer, close_checkpointer
+    from support_agent.service import SupportAgent
+
+    monkeypatch.setenv("SUPPORT_AGENT_STATE_DIR", str(tmp_path))
+    first_saver = build_checkpointer("sqlite")
+    assert type(first_saver).__name__ == "SqliteSaver"
+    agent = SupportAgent(checkpointer=first_saver)
+    agent.handle_message("sqlite-1", "Where is my order ORD-1004?")
+    close_checkpointer(first_saver)
+
+    second_saver = build_checkpointer("sqlite")
+    other = SupportAgent(checkpointer=second_saver)
+    follow_up = other.handle_message("sqlite-1", "Can I get a refund for it?")
+    assert follow_up.order_id == "ORD-1004"
+    close_checkpointer(second_saver)
+
+
+def test_closing_an_in_memory_checkpointer_is_a_no_op() -> None:
+    from support_agent.memory import build_checkpointer, close_checkpointer
+
+    close_checkpointer(build_checkpointer("memory"))
+    close_checkpointer(None)

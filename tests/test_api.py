@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterator
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -9,8 +11,10 @@ from support_agent.api import app
 
 
 @pytest.fixture()
-def client() -> TestClient:
-    return TestClient(app)
+def client() -> Iterator[TestClient]:
+    # the context manager runs the lifespan, which is what closes the checkpointer
+    with TestClient(app) as test_client:
+        yield test_client
 
 
 def test_health_reports_provider_and_tools(client: TestClient) -> None:

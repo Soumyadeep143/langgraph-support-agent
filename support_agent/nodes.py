@@ -20,6 +20,7 @@ from langgraph.types import interrupt
 from .config import now
 from .llm import get_client
 from .memory import get_customer_memory
+from .state import SupportState
 from .tools import TOOL_MAP
 from .tools.escalation import QUEUES
 from .tools.store import get_store
@@ -50,9 +51,7 @@ def call_tool(name: str, args: dict[str, Any]) -> tuple[dict[str, Any], dict[str
     return result, {"name": name, "args": args, "ok": ok}
 
 
-def _with_call(
-    state: dict[str, Any], call: dict[str, Any], key: str, result: Any
-) -> dict[str, Any]:
+def _with_call(state: SupportState, call: dict[str, Any], key: str, result: Any) -> dict[str, Any]:
     return {
         "tool_calls": list(state.get("tool_calls", [])) + [call],
         "tool_results": {**state.get("tool_results", {}), key: result},
@@ -60,7 +59,7 @@ def _with_call(
 
 
 # --------------------------------------------------------------------- ingest
-def ingest(state: dict[str, Any]) -> dict[str, Any]:
+def ingest(state: SupportState) -> dict[str, Any]:
     """Normalize the ticket, resolve who and what it is about, reset turn state."""
     text = (state.get("ticket") or "").strip()
     store = get_store()
@@ -118,7 +117,7 @@ def ingest(state: dict[str, Any]) -> dict[str, Any]:
 
 
 # --------------------------------------------------------------------- triage
-def triage_node(state: dict[str, Any]) -> dict[str, Any]:
+def triage_node(state: SupportState) -> dict[str, Any]:
     """Classify intent, urgency and sentiment (LLM when configured, rules otherwise)."""
     result = triage(state.get("ticket", ""), get_client())
     prior = list(state.get("prior_intents", []))
@@ -138,7 +137,7 @@ def triage_node(state: dict[str, Any]) -> dict[str, Any]:
 
 
 # ---------------------------------------------------------------- tool nodes
-def order_lookup_node(state: dict[str, Any]) -> dict[str, Any]:
+def order_lookup_node(state: SupportState) -> dict[str, Any]:
     result, call = call_tool(
         "order_lookup",
         {
@@ -170,7 +169,7 @@ def order_lookup_node(state: dict[str, Any]) -> dict[str, Any]:
     return updates
 
 
-def kb_search_node(state: dict[str, Any]) -> dict[str, Any]:
+def kb_search_node(state: SupportState) -> dict[str, Any]:
     result, call = call_tool("kb_search", {"query": state.get("ticket", ""), "top_k": 3})
     return {
         **_with_call(state, call, "kb_search", result),
@@ -179,7 +178,7 @@ def kb_search_node(state: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def policy_check_node(state: dict[str, Any]) -> dict[str, Any]:
+def policy_check_node(state: SupportState) -> dict[str, Any]:
     """Run the policy tools and stage an action when the policy allows one."""
     store = get_store()
     intent = state.get("intent", "")
@@ -230,7 +229,7 @@ def policy_check_node(state: dict[str, Any]) -> dict[str, Any]:
 
 
 # --------------------------------------------------------------- approval gate
-def approval_gate(state: dict[str, Any]) -> dict[str, Any]:
+def approval_gate(state: SupportState) -> dict[str, Any]:
     """Stop the graph and wait for a human decision on the staged action.
 
     ``interrupt`` suspends the run and hands the payload to the caller (CLI or
@@ -268,7 +267,7 @@ def approval_gate(state: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def execute_action(state: dict[str, Any]) -> dict[str, Any]:
+def execute_action(state: SupportState) -> dict[str, Any]:
     """Run the approved irreversible tool. Refuses anything not approved."""
     pending = state.get("pending_action") or {}
     approval = state.get("approval") or {}
@@ -308,7 +307,7 @@ def execute_action(state: dict[str, Any]) -> dict[str, Any]:
 
 
 # ------------------------------------------------------------------ escalation
-def escalate_node(state: dict[str, Any]) -> dict[str, Any]:
+def escalate_node(state: SupportState) -> dict[str, Any]:
     intent = state.get("intent", "unknown")
     reason = ESCALATION_REASONS.get(intent, "triage_uncertain")
     summary = (
@@ -349,7 +348,7 @@ def _order_line(order: dict[str, Any]) -> str:
     return f"Order {order['order_id']} ({items})"
 
 
-def compose_stub_response(state: dict[str, Any], status: str | None = None) -> str:
+def compose_stub_response(state: SupportState, status: str | None = None) -> str:
     """Deterministic reply templates, grounded in tool results only."""
     intent = state.get("intent", "unknown")
     status = status or state.get("status") or "resolved"
@@ -477,7 +476,7 @@ def compose_stub_response(state: dict[str, Any], status: str | None = None) -> s
             "say so and I will hand it over."
         ]
 
-    note = state.get("memory_note")
+    note = str(state.get("memory_note") or "")
     if note:
         parts.append(note)
     return "\n\n".join(part.strip() for part in parts if part and part.strip())
@@ -492,7 +491,7 @@ LLM_REPLY_PROMPT = (
 )
 
 
-def compose_reply(state: dict[str, Any], status: str) -> str:
+def compose_reply(state: SupportState, status: str) -> str:
     """LLM-written reply when a provider is healthy, deterministic template otherwise."""
     client = get_client()
     if client.available:
@@ -516,7 +515,7 @@ def compose_reply(state: dict[str, Any], status: str) -> str:
     return compose_stub_response(state, status)
 
 
-def _remember(state: dict[str, Any], status: str) -> str:
+def _remember(state: SupportState, status: str) -> str:
     profile = get_customer_memory().remember(
         state.get("customer_id"),
         last_intent=state.get("intent"),
@@ -531,7 +530,7 @@ def _remember(state: dict[str, Any], status: str) -> str:
     return ""
 
 
-def pending_notice(state: dict[str, Any]) -> dict[str, Any]:
+def pending_notice(state: SupportState) -> dict[str, Any]:
     """Tell the customer what is staged, before the human gate holds the action.
 
     This runs before ``approval_gate`` so the customer gets an answer in the same
@@ -546,7 +545,7 @@ def pending_notice(state: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def draft_response(state: dict[str, Any]) -> dict[str, Any]:
+def draft_response(state: SupportState) -> dict[str, Any]:
     """Compose the final customer reply, persist customer memory, close the turn."""
     approval = state.get("approval") or {}
     if state.get("escalation"):

@@ -14,6 +14,7 @@ from dataclasses import asdict, dataclass, field
 from typing import Any
 
 from langchain_core.messages import AIMessage, HumanMessage
+from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.types import Command
 
 from .graph import build_graph
@@ -56,7 +57,9 @@ class TurnResult:
 
 
 class SupportAgent:
-    def __init__(self, checkpointer=None, graph=None) -> None:
+    def __init__(
+        self, checkpointer: BaseCheckpointSaver[Any] | None = None, graph: Any | None = None
+    ) -> None:
         self.checkpointer = checkpointer if checkpointer is not None else build_checkpointer()
         self.graph = graph if graph is not None else build_graph(self.checkpointer)
 

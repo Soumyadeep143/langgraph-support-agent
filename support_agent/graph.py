@@ -25,13 +25,14 @@ from __future__ import annotations
 
 from typing import Any
 
+from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.graph import END, START, StateGraph
 
 from . import nodes
 from .state import ACTION_INTENTS, KB_INTENTS, ORDER_INTENTS, SupportState
 
 
-def route_after_triage(state: dict[str, Any]) -> str:
+def route_after_triage(state: SupportState) -> str:
     intent = state.get("intent", "unknown")
     if intent in ORDER_INTENTS:
         return "order_lookup"
@@ -40,13 +41,13 @@ def route_after_triage(state: dict[str, Any]) -> str:
     return "escalate"
 
 
-def route_after_order_lookup(state: dict[str, Any]) -> str:
+def route_after_order_lookup(state: SupportState) -> str:
     if state.get("needs_clarification"):
         return "draft_response"
     return "policy_check" if state.get("intent") in ACTION_INTENTS else "draft_response"
 
 
-def route_after_policy(state: dict[str, Any]) -> str:
+def route_after_policy(state: SupportState) -> str:
     if state.get("pending_action"):
         return "pending_notice"
     if state.get("intent") == "billing_dispute":
@@ -54,18 +55,20 @@ def route_after_policy(state: dict[str, Any]) -> str:
     return "draft_response"
 
 
-def route_after_approval(state: dict[str, Any]) -> str:
+def route_after_approval(state: SupportState) -> str:
     decision = (state.get("approval") or {}).get("decision")
     return "execute_action" if decision == "approved" else "draft_response"
 
 
-def route_after_kb(state: dict[str, Any]) -> str:
+def route_after_kb(state: SupportState) -> str:
     if not state.get("kb_hits"):
         return "escalate"
     return "draft_response"
 
 
-def build_graph(checkpointer=None, *, compile: bool = True):
+def build_graph(
+    checkpointer: BaseCheckpointSaver[Any] | None = None, *, compile: bool = True
+) -> Any:
     """Assemble and (by default) compile the graph."""
     builder = StateGraph(SupportState)
 
@@ -119,6 +122,6 @@ def build_graph(checkpointer=None, *, compile: bool = True):
     return builder.compile(checkpointer=checkpointer) if compile else builder
 
 
-def graph_mermaid(checkpointer=None) -> str:
+def graph_mermaid(checkpointer: BaseCheckpointSaver[Any] | None = None) -> str:
     """Mermaid source for the graph, handy for the README or a slide."""
-    return build_graph(checkpointer=checkpointer).get_graph().draw_mermaid()
+    return str(build_graph(checkpointer=checkpointer).get_graph().draw_mermaid())

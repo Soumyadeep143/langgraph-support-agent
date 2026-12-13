@@ -13,8 +13,23 @@ include = ["support_agent*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = "-q"
+addopts = "-q --cov=support_agent --cov-report=term-missing --cov-fail-under=90"
 filterwarnings = ["ignore::DeprecationWarning"]
+
+[tool.mypy]
+python_version = "3.10"
+files = ["support_agent", "evals", "scripts", "tests"]
+strict = true
+exclude = "^var/"
+
+[tool.coverage.run]
+source = ["support_agent"]
+branch = false
+omit = ["support_agent/__main__.py"]
+
+[tool.coverage.report]
+show_missing = true
+skip_covered = false
 
 [tool.ruff]
 line-length = 100

@@ -1,5 +1,8 @@
 -r requirements.txt
 
-# Test and lint tooling, pinned.
+# Test, type-check and lint tooling, pinned.
 pytest==9.2.0
+pytest-cov==7.1.0
+mypy==2.4.1
 ruff==0.17.7
+pre-commit==4.6.2

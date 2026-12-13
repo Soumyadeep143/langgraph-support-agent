@@ -87,15 +87,15 @@ class LLMClient:
             }
             if json_mode:
                 generation["responseMimeType"] = "application/json"
-            body = {
+            gemini_body: dict[str, Any] = {
                 "systemInstruction": {"parts": [{"text": system}]},
                 "contents": [{"role": "user", "parts": [{"text": user}]}],
                 "generationConfig": generation,
             }
-            response = client.post(url, params={"key": self.settings.api_key}, json=body)
+            response = client.post(url, params={"key": self.settings.api_key}, json=gemini_body)
             response.raise_for_status()
             data = response.json()
-            return data["candidates"][0]["content"]["parts"][0]["text"]
+            return str(data["candidates"][0]["content"]["parts"][0]["text"])
 
         if provider == "groq":
             url = "https://api.groq.com/openai/v1/chat/completions"
@@ -103,7 +103,7 @@ class LLMClient:
             base = (self.settings.base_url or "https://api.openai.com/v1").rstrip("/")
             url = f"{base}/chat/completions"
 
-        body = {
+        chat_body: dict[str, Any] = {
             "model": self.settings.model,
             "messages": [
                 {"role": "system", "content": system},
@@ -113,14 +113,14 @@ class LLMClient:
             "max_tokens": max_tokens,
         }
         if json_mode:
-            body["response_format"] = {"type": "json_object"}
+            chat_body["response_format"] = {"type": "json_object"}
         response = client.post(
             url,
             headers={"Authorization": f"Bearer {self.settings.api_key}"},
-            json=body,
+            json=chat_body,
         )
         response.raise_for_status()
-        return response.json()["choices"][0]["message"]["content"]
+        return str(response.json()["choices"][0]["message"]["content"])
 
     def _degrade(self, exc: Exception) -> None:
         self.last_error = f"{type(exc).__name__}: {exc}"
