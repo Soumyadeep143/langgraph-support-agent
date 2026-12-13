@@ -34,27 +34,66 @@ export function useAsync(loader, deps = [], { immediate = true } = {}) {
   return { ...state, reload: run, setData: (data) => setState({ data, error: null, loading: false }) }
 }
 
-/** Re-run `fn` on an interval, but only while the tab is visible. */
-export function usePolling(fn, intervalMs, { enabled = true } = {}) {
+/**
+ * Re-run `fn` on an interval, but only while the tab is visible AND someone has
+ * touched it in the last `idleStopMs`.
+ *
+ * The second half matters: a tab left open on a desk is not a person watching,
+ * and polling it forever would keep a free Render instance awake around the
+ * clock, which is exactly the keep-warm behaviour that exhausts the shared
+ * monthly allowance. When the gate closes the console stops asking and shows a
+ * refresh control instead.
+ */
+export function usePolling(fn, intervalMs, { enabled = true, idleStopMs = 10 * 60 * 1000 } = {}) {
   const saved = useRef(fn)
   saved.current = fn
+  const lastTouch = useRef(Date.now())
+
+  useEffect(() => {
+    const touch = () => {
+      lastTouch.current = Date.now()
+    }
+    const events = ['pointerdown', 'keydown', 'wheel', 'touchstart']
+    events.forEach((name) => window.addEventListener(name, touch, { passive: true }))
+    return () => events.forEach((name) => window.removeEventListener(name, touch))
+  }, [])
 
   useEffect(() => {
     if (!enabled || !intervalMs) return undefined
-    let timer = null
     const tick = () => {
-      if (document.visibilityState === 'visible') saved.current()
+      if (document.visibilityState !== 'visible') return
+      if (Date.now() - lastTouch.current > idleStopMs) return
+      saved.current()
     }
-    timer = setInterval(tick, intervalMs)
+    const timer = setInterval(tick, intervalMs)
     const onVisible = () => {
-      if (document.visibilityState === 'visible') saved.current()
+      if (document.visibilityState === 'visible') {
+        lastTouch.current = Date.now()
+        saved.current()
+      }
     }
     document.addEventListener('visibilitychange', onVisible)
     return () => {
       clearInterval(timer)
       document.removeEventListener('visibilitychange', onVisible)
     }
-  }, [enabled, intervalMs])
+  }, [enabled, intervalMs, idleStopMs])
+}
+
+/** True once `active` has been true for longer than `thresholdMs`. */
+export function useSlow(active, thresholdMs = 3500) {
+  const [slow, setSlow] = useState(false)
+
+  useEffect(() => {
+    if (!active) {
+      setSlow(false)
+      return undefined
+    }
+    const timer = setTimeout(() => setSlow(true), thresholdMs)
+    return () => clearTimeout(timer)
+  }, [active, thresholdMs])
+
+  return slow
 }
 
 export function useMediaQuery(query) {

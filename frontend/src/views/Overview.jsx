@@ -12,6 +12,9 @@ const STATUS_COLORS = {
 
 export default function Overview({ tickets, loading, error, health, onOpenTicket, onNewTicket, onRefresh, onSeeQueue }) {
   const rows = tickets?.tickets || []
+  // While the first request is in flight there is no honest count to show, so the
+  // footnote says that instead of claiming an empty queue.
+  const pendingFoot = loading && !tickets ? 'waiting for the API' : null
 
   const stats = useMemo(() => {
     const awaiting = rows.filter((row) => row.status === 'awaiting_approval')
@@ -93,14 +96,14 @@ export default function Overview({ tickets, loading, error, health, onOpenTicket
               tone="warn"
               icon="gate"
               loading={loading && !tickets}
-              foot={stats.staged > 0 ? `${money(stats.staged)} staged, nothing executed` : 'nothing staged'}
+              foot={pendingFoot || (stats.staged > 0 ? `${money(stats.staged)} staged, nothing executed` : 'nothing staged')}
             />
             <Kpi
               label="Tickets in queue"
               value={stats.total}
               icon="queue"
               loading={loading && !tickets}
-              foot={rows[0] ? `last activity ${relativeTime(rows[0].updated_at)}` : 'no tickets yet'}
+              foot={pendingFoot || (rows[0] ? `last activity ${relativeTime(rows[0].updated_at)}` : 'no tickets yet')}
             />
             <Kpi
               label="Resolved"
@@ -108,7 +111,7 @@ export default function Overview({ tickets, loading, error, health, onOpenTicket
               tone="accent"
               icon="check"
               loading={loading && !tickets}
-              foot={stats.total ? `${Math.round((stats.resolved.length / stats.total) * 100)}% of the queue` : '—'}
+              foot={pendingFoot || (stats.total ? `${Math.round((stats.resolved.length / stats.total) * 100)}% of the queue` : '—')}
             />
             <Kpi
               label="Escalated"
@@ -116,7 +119,7 @@ export default function Overview({ tickets, loading, error, health, onOpenTicket
               tone="gate"
               icon="alert"
               loading={loading && !tickets}
-              foot="handed to a person"
+              foot={pendingFoot || 'handed to a person'}
             />
           </div>
 

@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api, newIdempotencyKey, UPSTREAM } from '../api.js'
 import Icon from '../components/icons.jsx'
 import ApprovalPanel from '../components/ApprovalPanel.jsx'
+import ColdStartNotice from '../components/ColdStart.jsx'
 import ToolCalls from '../components/ToolCalls.jsx'
 import Transcript from '../components/Transcript.jsx'
 import WorkflowGraph from '../components/WorkflowGraph.jsx'
@@ -20,6 +21,7 @@ import {
   StatusBadge,
 } from '../components/ui.jsx'
 import { label, money, percent, relativeTime, shortDateTime } from '../lib/format.js'
+import { useSlow } from '../lib/hooks.js'
 
 export default function TicketView({ threadId, spec, onBack, notify, onChanged }) {
   const [summary, setSummary] = useState(null)
@@ -33,6 +35,7 @@ export default function TicketView({ threadId, spec, onBack, notify, onChanged }
   const [sendError, setSendError] = useState(null)
   const [showRaw, setShowRaw] = useState(false)
   const [audit, setAudit] = useState(null)
+  const waking = useSlow(deciding || sending)
   // one key per decision, reused if the operator retries after an error, so a
   // retry cannot decide the same ticket twice
   const decisionKey = useRef(null)
@@ -229,6 +232,8 @@ export default function TicketView({ threadId, spec, onBack, notify, onChanged }
           </div>
         )}
       </header>
+
+      {waking ? <ColdStartNotice what="The API" /> : null}
 
       {pending ? (
         <ApprovalPanel

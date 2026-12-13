@@ -887,3 +887,39 @@
   color: var(--text);
   letter-spacing: -0.008em;
 }
+
+/* Indeterminate, because the console cannot measure how long a cold start will
+   take and will not pretend to. */
+.cold-bar {
+  display: block;
+  height: 3px;
+  border-radius: var(--r-pill);
+  background: var(--surface-3);
+  overflow: hidden;
+}
+
+.cold-bar-fill {
+  display: block;
+  width: 34%;
+  height: 100%;
+  border-radius: var(--r-pill);
+  background: linear-gradient(90deg, var(--info), #b6dcff);
+  animation: cold-sweep 1.6s var(--ease) infinite;
+}
+
+@keyframes cold-sweep {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(320%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cold-bar-fill {
+    width: 100%;
+    animation: none;
+    opacity: 0.55;
+  }
+}

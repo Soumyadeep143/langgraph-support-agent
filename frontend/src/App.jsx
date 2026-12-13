@@ -3,8 +3,9 @@ import { AnimatePresence, motion } from 'motion/react'
 import { api } from './api.js'
 import Icon, { BrandMark } from './components/icons.jsx'
 import Composer from './components/Composer.jsx'
+import ColdStartNotice from './components/ColdStart.jsx'
 import { Button, Sheet, SkeletonRows, Toasts } from './components/ui.jsx'
-import { useAsync, useMediaQuery, usePolling, usePrefersReducedMotion } from './lib/hooks.js'
+import { useAsync, useMediaQuery, usePolling, usePrefersReducedMotion, useSlow } from './lib/hooks.js'
 import Overview from './views/Overview.jsx'
 import Queue from './views/Queue.jsx'
 import TicketView from './views/TicketView.jsx'
@@ -93,6 +94,7 @@ export default function App() {
 
   const active = route.name === 'ticket' ? { title: 'Ticket', subtitle: route.threadId } : NAV.find((item) => item.key === route.name) || NAV[0]
   const apiState = health.error ? 'error' : health.data?.status === 'ok' ? 'ok' : 'warn'
+  const waking = useSlow(health.loading && !health.data)
   const awaiting = (tickets.data?.tickets || []).filter((row) => row.status === 'awaiting_approval').length
 
   return (
@@ -204,6 +206,8 @@ export default function App() {
 
           <main className="content" id="main" tabIndex={-1}>
             <div className="content-inner">
+              {waking ? <ColdStartNotice what="The API" /> : null}
+
               {health.error ? (
                 <div className="banner banner-danger" role="alert">
                   <Icon name="alert" size={15} />

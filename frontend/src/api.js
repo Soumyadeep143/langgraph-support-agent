@@ -62,9 +62,17 @@ async function request(path, { method = 'GET', body, timeout = 45000, headers = 
   } catch (error) {
     clearTimeout(timer)
     if (error.name === 'AbortError') {
-      throw new ApiError('The request timed out. The API may be waking up; try again.', { code: 'timeout' })
+      throw new ApiError(
+        'The API did not answer in time. It runs on a free Render instance that sleeps after 15 minutes ' +
+          'without traffic and can take about a minute to wake. Nothing was lost; try again.',
+        { code: 'timeout' },
+      )
     }
-    throw new ApiError(`Cannot reach the API at ${API_BASE}.`, { code: 'network_error' })
+    throw new ApiError(
+      `Cannot reach the API at ${API_BASE}. It runs on a free Render instance, so a first request can take ` +
+        'about a minute while the instance wakes.',
+      { code: 'network_error' },
+    )
   }
   clearTimeout(timer)
 

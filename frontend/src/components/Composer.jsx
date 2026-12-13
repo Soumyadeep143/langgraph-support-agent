@@ -1,8 +1,10 @@
 import React, { useState } from 'react'
 import { api } from '../api.js'
 import Icon from './icons.jsx'
+import ColdStartNotice from './ColdStart.jsx'
 import { Banner, Button } from './ui.jsx'
 import { Sheet } from './ui.jsx'
+import { useSlow } from '../lib/hooks.js'
 
 const EXAMPLES = [
   'I want a refund for ORD-1007, the lamp arrived damaged.',
@@ -21,6 +23,7 @@ export default function Composer({ open, onClose, onCreated }) {
   const [threadId, setThreadId] = useState('')
   const [pending, setPending] = useState(false)
   const [error, setError] = useState(null)
+  const waking = useSlow(pending)
 
   const submit = async (event) => {
     event.preventDefault()
@@ -120,6 +123,8 @@ export default function Composer({ open, onClose, onCreated }) {
             <span className="hint">Reuse a thread id to keep the conversation memory.</span>
           </label>
         </div>
+
+        {waking ? <ColdStartNotice what="The API" /> : null}
 
         {error ? (
           <Banner tone="danger" icon="alert">
