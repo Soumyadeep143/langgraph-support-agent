@@ -7,15 +7,21 @@ const VIEWPORTS = [
   [320, 568], [360, 800], [375, 812], [390, 844], [430, 932], [600, 960],
   [768, 1024], [1024, 768], [1280, 800], [1366, 768], [1440, 900], [1920, 1080],
 ]
-const ROUTES = ['/#/overview', '/#/queue', THREAD ? `/#/tickets/${THREAD}` : null, '/#/system'].filter(Boolean)
+const ROUTES = (
+  process.env.ROUTES
+    ? process.env.ROUTES.split(',')
+    : ['/#/overview', '/#/queue', THREAD ? `/#/tickets/${THREAD}` : null, '/#/system']
+).filter(Boolean)
 const b = await chromium.launch()
 let faults = 0
 for (const [w, h] of VIEWPORTS) {
   for (const route of ROUTES) {
     const c = await b.newContext({ viewport: { width: w, height: h }, reducedMotion: 'reduce' })
     const p = await c.newPage()
-    await p.goto(BASE + route, { waitUntil: 'networkidle' })
-    await p.waitForTimeout(300)
+    // A live deployment polls, so networkidle can wait far too long there.
+    // WAIT=load trades that for a fixed settle window.
+    await p.goto(BASE + route, { waitUntil: process.env.WAIT === 'load' ? 'load' : 'networkidle' })
+    await p.waitForTimeout(process.env.WAIT === 'load' ? 1200 : 300)
     const r = await p.evaluate(() => {
       const doc = document.documentElement
       const overflowX = doc.scrollWidth - doc.clientWidth
