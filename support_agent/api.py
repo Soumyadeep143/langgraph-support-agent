@@ -43,7 +43,7 @@ from . import __version__
 from .config import demo_token, settings_summary
 from .graph import graph_spec
 from .logging import REQUEST_ID_HEADER, get_logger, set_request_id
-from .memory import close_checkpointer
+from .memory import checkpointer_info, close_checkpointer
 from .service import NoPendingApproval, SupportAgent, get_agent
 from .tools import ALL_TOOLS
 
@@ -179,8 +179,8 @@ def health() -> dict[str, Any]:
         "status": "ok",
         "version": __version__,
         **settings_summary(),
+        **checkpointer_info(agent.checkpointer),
         "tools": [tool.name for tool in ALL_TOOLS],
-        "checkpointer": type(agent.checkpointer).__name__,
     }
 
 
