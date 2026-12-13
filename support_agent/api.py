@@ -83,6 +83,29 @@ app = FastAPI(
 )
 
 
+SECURITY_HEADERS = {
+    "X-Content-Type-Options": "nosniff",
+    "X-Frame-Options": "DENY",
+    "Referrer-Policy": "no-referrer",
+    "Strict-Transport-Security": "max-age=63072000; includeSubDomains",
+}
+
+
+@app.middleware("http")
+async def security_headers(
+    request: Request, call_next: Callable[[Request], Awaitable[Response]]
+) -> Response:
+    """Set the response headers a JSON API should always carry.
+
+    The API returns JSON only, so there is no document to frame, sniff or leak
+    a referrer to. Headers are set with setdefault so a route can override.
+    """
+    response = await call_next(request)
+    for key, value in SECURITY_HEADERS.items():
+        response.headers.setdefault(key, value)
+    return response
+
+
 @app.middleware("http")
 async def request_context(
     request: Request, call_next: Callable[[Request], Awaitable[Response]]
