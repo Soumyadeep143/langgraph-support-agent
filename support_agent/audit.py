@@ -32,10 +32,9 @@ def record(event: dict[str, Any]) -> dict[str, Any]:
     row = {"ts": datetime.now(timezone.utc).isoformat(timespec="milliseconds"), **event}
     path = audit_path()
     path.parent.mkdir(parents=True, exist_ok=True)
-    with _LOCK:
-        with path.open("a", encoding="utf-8") as handle:
-            handle.write(json.dumps(row, sort_keys=True) + "\n")
-            handle.flush()
+    with _LOCK, path.open("a", encoding="utf-8") as handle:
+        handle.write(json.dumps(row, sort_keys=True) + "\n")
+        handle.flush()
     return row
 
 
