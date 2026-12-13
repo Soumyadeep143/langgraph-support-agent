@@ -101,6 +101,12 @@ reached, so a silent fallback is visible rather than guessed at.
 - The console's security headers (CSP, nosniff, referrer policy, DENY framing,
   permissions policy) are in `frontend/vercel.json` and verified against the
   built app locally, but they are only live once a Vercel deployment lands.
+- **What actually worked, with times.** Two git-sourced console deployments
+  exist: `2d0d144` at 15:50:35Z and `efd52d7` at 18:34:39Z (both READY, the
+  second aliased to `langgraph-support-agent.vercel.app`). Every commit pushed
+  after `efd52d7` produced no deployment record at all. The last check, at
+  20:38Z on 13 December, found the newest deployment still `efd52d7` while
+  `4017803` had been on main since 19:37:59Z.
 - **Console deploys stopped landing on 13 December.** Pushes to `main` produce no
   Vercel deployment record of any kind, while the project still reports itself
   linked to the right repo and branch. Commits `bc4e242`, `52722a9`, `b00dc40`,
