@@ -46,6 +46,11 @@ def pg_schema() -> str:
     return (os.environ.get("SUPPORT_AGENT_PG_SCHEMA") or "langgraph_support").strip()
 
 
+# Why the last attempt to use Postgres failed. Surfaced by /health so a
+# deployment that silently fell back can be diagnosed without log access.
+_LAST_FALLBACK: dict[str, str] = {}
+
+
 def build_checkpointer(kind: str | None = None) -> BaseCheckpointSaver[Any]:
     """Return a checkpointer: Postgres when configured, else SQLite, else memory."""
     choice = (kind or os.environ.get("SUPPORT_AGENT_CHECKPOINTER") or "").strip().lower()
@@ -56,6 +61,7 @@ def build_checkpointer(kind: str | None = None) -> BaseCheckpointSaver[Any]:
         try:
             return _postgres_saver()
         except Exception as exc:  # noqa: BLE001 - never fail to boot on the database
+            _LAST_FALLBACK["error"] = f"{type(exc).__name__}: {exc}"[:300]
             print(f"[support-agent] postgres checkpointer unavailable ({exc}); falling back.")
     try:
         from langgraph.checkpoint.sqlite import SqliteSaver
@@ -113,6 +119,8 @@ def checkpointer_info(checkpointer: BaseCheckpointSaver[Any] | None) -> dict[str
     }
     if durable:
         info["pg_schema"] = pg_schema()
+    elif _LAST_FALLBACK.get("error"):
+        info["checkpointer_error"] = _LAST_FALLBACK["error"]
     return info
 
 
