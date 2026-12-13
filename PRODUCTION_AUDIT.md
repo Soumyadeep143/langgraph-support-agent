@@ -19,12 +19,12 @@ target - MISSING absent - BLOCKED needs credentials or a decision - N/A not need
 | Persistence | `PostgresSaver` (Supabase, schema `langgraph_support`) when `SUPPORT_AGENT_DATABASE_URL` is set, SQLite otherwise. Survives a restart and a redeploy; `/health` reports `durable` and why. | PASS |
 | Data files | `data/orders.json`, `data/customers.json`, `data/kb.json`, `data/refund_policy.json`, read-only fixtures. | PASS |
 | External integrations | One optional LLM provider (Groq/Gemini/OpenAI) selected by env key. This deployment has none, so triage is the deterministic stub and says so on every page that shows a classification. | PASS (stub, disclosed) |
-| Write access | `X-Demo-Token` required on `POST /tickets` and the approval route, served by `GET /config` and printed on the System page. A demo gate against drive-by and cross-site writes, not authentication. Read routes open. | PASS within that scope |
+| Write access | `X-Demo-Token` required on `POST /tickets`, the approval route and `POST /tickets/{thread_id}/escalate`, served by `GET /config` and printed on the System page. A demo gate against drive-by and cross-site writes, not authentication. Read routes open. | PASS within that scope |
 | Rate limiting | None. | MISSING (P1) |
 | Background jobs | None required: a turn is synchronous. | N/A |
 | Env vars | `SUPPORT_AGENT_STATE_DIR`, `SUPPORT_AGENT_PROVIDER`, provider keys, `VITE_API_BASE_URL`; documented in `.env.example`. | PASS |
 | Deployment config | Vercel (`frontend/vercel.json`, framework vite, `/api/*` rewrite to Render) and Render (`Dockerfile`, `render.yaml`-free, auto-deploy on push). | PASS |
-| Tests | 122 backend tests, 92.79% coverage (gate is 90%), plus a 7-test Playwright suite. | PASS |
+| Tests | 148 backend tests, 92.07% coverage (gate is 90%), plus 8 Playwright specs run on desktop and mobile, and a 6-check smoke test against a real uvicorn process. | PASS |
 | CI | `.pre-commit-config.yaml` (ruff, ruff-format, mypy) and a `Makefile`; no hosted CI workflow. | MISSING |
 
 ## Features traced from the UI to the backend

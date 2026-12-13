@@ -2,17 +2,17 @@
 
 All numbers below are from runs on 2026-12-13 in this repository.
 
-## Backend: 135 passed, 92.05% coverage
+## Backend: 148 passed, 92.07% coverage
 
 ```
 $ python -m pytest tests
-135 passed in 5.10s
-TOTAL   1360   98   93%
-Required test coverage of 90% reached. Total coverage: 92.79%
+148 passed in 6.06s
+TOTAL                                1588    126    92%
+Required test coverage of 90% reached. Total coverage: 92.07%
 ```
 
-Six of those are new, in `tests/test_console_api.py`, covering the surface this
-redesign added:
+Six of the earlier additions are in `tests/test_console_api.py`, covering the
+surface the redesign added:
 
 - `GET /graph` describes the compiled graph: 10 nodes, the gate, both gate exits
   marked as branches
