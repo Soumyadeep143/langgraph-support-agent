@@ -42,10 +42,18 @@ from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, Res
 from pydantic import BaseModel, Field
 
 from . import __version__, audit, escalations
-from .config import demo_token, settings_summary
+from .config import (
+    demo_open_approvals,
+    demo_token,
+    operators,
+    refund_provider_configured,
+    settings_summary,
+    tool_mode,
+)
 from .graph import graph_spec
 from .logging import REQUEST_ID_HEADER, get_logger, get_request_id, set_request_id
 from .memory import checkpointer_info, close_checkpointer
+from .persistence import store_info
 from .service import NoPendingApproval, SupportAgent, get_agent
 from .tools import ALL_TOOLS, TOOL_KIND, TOOL_SOURCE
 
@@ -204,6 +212,64 @@ def _agent() -> SupportAgent:
     return get_agent()
 
 
+def _demo_operator_token() -> str | None:
+    """The token /config may hand to a visitor, or None on a private deployment."""
+    if not demo_open_approvals():
+        return None
+    for token, entry in operators().items():
+        if entry.get("role") in {"approver", "admin"}:
+            return token
+    return None
+
+
+def _demo_operator_name() -> str | None:
+    """Who the served token belongs to, so the console can show it."""
+    token = _demo_operator_token()
+    if not token:
+        return None
+    return operators().get(token, {}).get("name")
+
+
+OPERATOR_HEADER = "X-Operator-Token"
+
+
+def require_operator(request: Request, minimum: str = "approver") -> dict[str, str]:
+    """Authorise an operator action from the token, and return who it is.
+
+    This is the permission check that sits in front of an approval: the token
+    decides the role, and the name in the audit row comes from the token rather
+    than from the request body. On the public demo the approver token is served
+    by /config so a visitor can try the gate; with
+    SUPPORT_AGENT_DEMO_OPEN_APPROVALS=false it is not served and this becomes a
+    real private check.
+    """
+    token = (request.headers.get(OPERATOR_HEADER) or "").strip()
+    registry = operators()
+    if not token or token not in registry:
+        raise HTTPException(
+            status_code=401,
+            detail={
+                "code": "operator_required",
+                "message": (
+                    "Approving needs an operator token in the X-Operator-Token header. "
+                    "This deployment is a public demo, so GET /config serves one; a private "
+                    "deployment sets SUPPORT_AGENT_OPERATORS and keeps it out of /config."
+                ),
+            },
+        )
+    entry = registry[token]
+    allowed = {"viewer": 0, "approver": 1, "admin": 2}
+    if allowed.get(entry.get("role", "viewer"), 0) < allowed.get(minimum, 1):
+        raise HTTPException(
+            status_code=403,
+            detail={
+                "code": "insufficient_role",
+                "message": f"This token is a {entry.get('role')}; {minimum} or higher is needed here.",
+            },
+        )
+    return {"name": entry.get("name", "operator"), "role": entry.get("role", "viewer")}
+
+
 @app.get("/health")
 def health() -> dict[str, Any]:
     agent = _agent()
@@ -212,8 +278,11 @@ def health() -> dict[str, Any]:
         "version": __version__,
         **settings_summary(),
         **checkpointer_info(agent.checkpointer),
+        **store_info(),
         "tools": [tool.name for tool in ALL_TOOLS],
-        "tools_kind": "simulated",
+        "tools_kind": tool_mode(),
+        "tool_mode": tool_mode(),
+        "refund_provider_configured": refund_provider_configured(),
     }
 
 
@@ -242,6 +311,11 @@ def config() -> dict[str, Any]:
     return {
         "demo_token": token,
         "demo_token_required": bool(token),
+        "operator_header": OPERATOR_HEADER,
+        "operator_token": _demo_operator_token(),
+        "operator_name": _demo_operator_name(),
+        "operator_roles": sorted({entry.get("role", "viewer") for entry in operators().values()}),
+        "demo_open_approvals": demo_open_approvals(),
         "mutating_routes": [
             "POST /tickets",
             "POST /tickets/{thread_id}/approval",
@@ -286,15 +360,19 @@ def create_ticket(payload: TicketIn) -> dict[str, Any]:
 def decide(
     thread_id: str,
     payload: ApprovalIn,
+    request: Request,
     idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
 ) -> dict[str, Any]:
+    operator = require_operator(request, "approver")
     agent = _agent()
     key = (payload.idempotency_key or idempotency_key or "").strip() or None
     pending = (agent.pending(thread_id) or {}).get("action") or {}
     base = {
         "thread_id": thread_id,
         "decision": payload.decision,
-        "approver": payload.approver or "human-reviewer",
+        "approver": payload.approver or operator["name"],
+        "operator": operator["name"],
+        "operator_role": operator["role"],
         "note": payload.note or "",
         "amount": pending.get("amount"),
         "currency": pending.get("currency"),
@@ -340,8 +418,10 @@ def decide(
 def escalate(
     thread_id: str,
     payload: EscalateIn,
+    request: Request,
 ) -> dict[str, Any]:
     """Hand a waiting approval to a person, without touching the parked graph."""
+    operator = require_operator(request, "approver")
     agent = _agent()
     summary = agent.state_summary(thread_id)
     if not summary.get("found"):
@@ -356,7 +436,9 @@ def escalate(
                 "thread_id": thread_id,
             },
         )
-    row = escalations.record(thread_id, payload.reason or "approval_sla_exceeded", payload.by)
+    row = escalations.record(
+        thread_id, payload.reason or "approval_sla_exceeded", payload.by or operator["name"]
+    )
     audit.record(
         {
             "event": "approval_escalated",

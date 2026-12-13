@@ -287,9 +287,15 @@ export default function TicketView({ threadId, spec, onBack, notify, onChanged }
       {approval && !pending ? (
         <Banner tone={approval.decision === 'approved' ? 'info' : 'warn'} icon={approval.decision === 'approved' ? 'check' : 'x'}>
           <strong>
-            {approval.decision === 'approved' ? 'Approved and executed' : 'Rejected, nothing executed'}
+            {approval.decision === 'approved'
+              ? actionResult?.provider_confirmed
+                ? 'Approved, and the refund is confirmed by the payment provider'
+                : actionResult?.simulated
+                  ? 'Approved, and recorded in this deployment only'
+                  : 'Approved and executed'
+              : 'Rejected, nothing executed'}
           </strong>{' '}
-          by {approval.approver || 'unspecified'}
+          by {approval.operator || approval.approver || 'unspecified'}
           {approval.decided_at ? ` · ${shortDateTime(approval.decided_at)}` : ''}
           {approval.note ? ` · “${approval.note}”` : ''}
           {actionResult?.message ? <div style={{ marginTop: 6 }}>{actionResult.message}</div> : null}

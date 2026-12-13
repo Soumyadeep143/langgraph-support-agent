@@ -14,11 +14,13 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 
+from support_agent import audit
 from support_agent.api import app
 from support_agent.config import DEFAULT_DEMO_TOKEN, demo_token
 from support_agent.service import NoPendingApproval, SupportAgent
 
 TOKEN = {"X-Demo-Token": demo_token()}
+OPERATOR = {**TOKEN, "X-Operator-Token": "demo-approver"}
 REFUND = "I want a refund for ORD-1007, the lamp arrived damaged."
 
 
@@ -30,7 +32,7 @@ def client() -> Iterator[TestClient]:
 
 def _park(client: TestClient, thread_id: str) -> dict[str, Any]:
     response = client.post(
-        "/tickets", json={"message": REFUND, "thread_id": thread_id}, headers=TOKEN
+        "/tickets", json={"message": REFUND, "thread_id": thread_id}, headers=OPERATOR
     )
     assert response.status_code == 200, response.text
     assert response.json()["status"] == "awaiting_approval"
@@ -61,7 +63,7 @@ def test_the_same_token_unlocks_the_mutating_routes(client: TestClient) -> None:
     approved = client.post(
         "/tickets/auth-2/approval",
         json={"decision": "approved", "approver": "ops"},
-        headers=TOKEN,
+        headers=OPERATOR,
     )
     assert approved.status_code == 200
     assert approved.json()["status"] == "resolved"
@@ -87,14 +89,14 @@ def test_a_second_decision_gets_a_structured_409(client: TestClient) -> None:
     first = client.post(
         "/tickets/conc-api-1/approval",
         json={"decision": "approved", "approver": "A"},
-        headers=TOKEN,
+        headers=OPERATOR,
     )
     assert first.status_code == 200
 
     second = client.post(
         "/tickets/conc-api-1/approval",
         json={"decision": "rejected", "approver": "B"},
-        headers=TOKEN,
+        headers=OPERATOR,
     )
     assert second.status_code == 409
     detail = second.json()["detail"]
@@ -111,8 +113,8 @@ def test_a_second_decision_gets_a_structured_409(client: TestClient) -> None:
 def test_repeating_a_decision_with_the_same_key_replays_it(client: TestClient) -> None:
     _park(client, "idem-1")
     body = {"decision": "approved", "approver": "ops", "idempotency_key": "retry-1"}
-    first = client.post("/tickets/idem-1/approval", json=body, headers=TOKEN)
-    second = client.post("/tickets/idem-1/approval", json=body, headers=TOKEN)
+    first = client.post("/tickets/idem-1/approval", json=body, headers=OPERATOR)
+    second = client.post("/tickets/idem-1/approval", json=body, headers=OPERATOR)
 
     assert first.status_code == 200
     assert second.status_code == 200
@@ -125,7 +127,7 @@ def test_repeating_a_decision_with_the_same_key_replays_it(client: TestClient) -
 
 def test_the_idempotency_header_works_too(client: TestClient) -> None:
     _park(client, "idem-2")
-    headers = {**TOKEN, "Idempotency-Key": "header-key"}
+    headers = {**OPERATOR, "Idempotency-Key": "header-key"}
     first = client.post("/tickets/idem-2/approval", json={"decision": "approved"}, headers=headers)
     second = client.post("/tickets/idem-2/approval", json={"decision": "approved"}, headers=headers)
     assert first.status_code == second.status_code == 200
@@ -227,7 +229,7 @@ def test_a_decision_is_written_to_the_audit_log(client: TestClient) -> None:
     client.post(
         "/tickets/audit-1/approval",
         json={"decision": "approved", "approver": "ops-lead", "note": "photo supplied"},
-        headers=TOKEN,
+        headers=OPERATOR,
     )
 
     rows = client.get("/audit", params={"thread_id": "audit-1"}).json()
@@ -249,8 +251,10 @@ def test_a_refused_decision_is_logged_without_a_refund(client: TestClient) -> No
 
     audit.reset()
     _park(client, "audit-2")
-    client.post("/tickets/audit-2/approval", json={"decision": "approved"}, headers=TOKEN)
-    second = client.post("/tickets/audit-2/approval", json={"decision": "rejected"}, headers=TOKEN)
+    client.post("/tickets/audit-2/approval", json={"decision": "approved"}, headers=OPERATOR)
+    second = client.post(
+        "/tickets/audit-2/approval", json={"decision": "rejected"}, headers=OPERATOR
+    )
     assert second.status_code == 409
 
     rows = client.get("/audit", params={"thread_id": "audit-2"}).json()["rows"]
@@ -264,8 +268,8 @@ def test_the_audit_log_is_newest_first_and_filterable(client: TestClient) -> Non
     audit.reset()
     _park(client, "audit-3")
     _park(client, "audit-4")
-    client.post("/tickets/audit-3/approval", json={"decision": "rejected"}, headers=TOKEN)
-    client.post("/tickets/audit-4/approval", json={"decision": "approved"}, headers=TOKEN)
+    client.post("/tickets/audit-3/approval", json={"decision": "rejected"}, headers=OPERATOR)
+    client.post("/tickets/audit-4/approval", json={"decision": "approved"}, headers=OPERATOR)
 
     everything = client.get("/audit").json()["rows"]
     assert [row["thread_id"] for row in everything] == ["audit-4", "audit-3"]
@@ -306,7 +310,7 @@ def test_escalating_records_the_hand_off_and_an_audit_row(client: TestClient) ->
     response = client.post(
         "/tickets/esc-1/escalate",
         json={"reason": "waited 40 minutes, nobody on shift", "by": "night-ops"},
-        headers=TOKEN,
+        headers=OPERATOR,
     )
     assert response.status_code == 200
     body = response.json()
@@ -328,10 +332,91 @@ def test_escalating_needs_a_pending_approval_and_the_token(client: TestClient) -
     _park(client, "esc-2")
     assert client.post("/tickets/esc-2/escalate", json={}).status_code == 401
 
-    client.post("/tickets/esc-2/approval", json={"decision": "rejected"}, headers=TOKEN)
-    settled = client.post("/tickets/esc-2/escalate", json={}, headers=TOKEN)
+    client.post("/tickets/esc-2/approval", json={"decision": "rejected"}, headers=OPERATOR)
+    settled = client.post("/tickets/esc-2/escalate", json={}, headers=OPERATOR)
     assert settled.status_code == 409
     assert settled.json()["detail"]["code"] == "no_pending_approval"
 
-    missing = client.post("/tickets/nope/escalate", json={}, headers=TOKEN)
+    missing = client.post("/tickets/nope/escalate", json={}, headers=OPERATOR)
     assert missing.status_code == 404
+
+
+# --------------------------------------------------------- operator permission
+def test_approving_needs_an_operator_token(client: TestClient) -> None:
+    """The demo token opens the route; the operator token authorises the decision."""
+    _park(client, "perm-1")
+    anonymous = client.post(
+        "/tickets/perm-1/approval", json={"decision": "approved"}, headers=TOKEN
+    )
+    assert anonymous.status_code == 401
+    assert anonymous.json()["detail"]["code"] == "operator_required"
+
+    # nothing was decided by the refused attempt
+    assert client.get("/tickets/perm-1").json()["status"] == "awaiting_approval"
+
+
+def test_a_viewer_token_cannot_approve(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv(
+        "SUPPORT_AGENT_OPERATORS",
+        '{"watch-only": {"name": "watch only", "role": "viewer"}, '
+        '"night-approver": {"name": "night approver", "role": "approver"}}',
+    )
+    _park(client, "perm-2")
+    denied = client.post(
+        "/tickets/perm-2/approval",
+        json={"decision": "approved"},
+        headers={**TOKEN, "X-Operator-Token": "watch-only"},
+    )
+    assert denied.status_code == 403
+    assert denied.json()["detail"]["code"] == "insufficient_role"
+
+    allowed = client.post(
+        "/tickets/perm-2/approval",
+        json={"decision": "approved"},
+        headers={**TOKEN, "X-Operator-Token": "night-approver"},
+    )
+    assert allowed.status_code == 200
+
+
+def test_the_audit_row_names_the_token_holder_not_the_typed_name(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv(
+        "SUPPORT_AGENT_OPERATORS",
+        '{"signed-token": {"name": "Priya Raman", "role": "approver"}}',
+    )
+    audit.reset()
+    _park(client, "perm-3")
+    response = client.post(
+        "/tickets/perm-3/approval",
+        json={"decision": "approved", "approver": "somebody else"},
+        headers={**TOKEN, "X-Operator-Token": "signed-token"},
+    )
+    assert response.status_code == 200
+
+    row = client.get("/audit", params={"thread_id": "perm-3"}).json()["rows"][0]
+    assert row["operator"] == "Priya Raman"
+    assert row["operator_role"] == "approver"
+    assert row["approver"] == "somebody else"
+    audit.reset()
+
+
+def test_escalating_needs_an_operator_token(client: TestClient) -> None:
+    _park(client, "perm-4")
+    refused = client.post("/tickets/perm-4/escalate", json={"reason": "stuck"}, headers=TOKEN)
+    assert refused.status_code == 401
+    assert refused.json()["detail"]["code"] == "operator_required"
+
+
+def test_a_private_deployment_does_not_serve_the_operator_token(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    open_config = client.get("/config").json()
+    assert open_config["operator_token"] == "demo-approver"
+    assert open_config["demo_open_approvals"] is True
+    assert open_config["operator_header"] == "X-Operator-Token"
+
+    monkeypatch.setenv("SUPPORT_AGENT_DEMO_OPEN_APPROVALS", "false")
+    private = client.get("/config").json()
+    assert private["operator_token"] is None
+    assert private["demo_open_approvals"] is False

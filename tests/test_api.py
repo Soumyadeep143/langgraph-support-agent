@@ -13,8 +13,16 @@ from support_agent.config import demo_token
 
 
 def post(client: TestClient, path: str, **kwargs: Any) -> Any:
-    """POST with the demo token, which every mutating route now requires."""
-    headers = {**(kwargs.pop("headers", None) or {}), "X-Demo-Token": demo_token()}
+    """POST with the write gate and an operator identity.
+
+    Every mutating route needs the demo token; approving and escalating also
+    need an operator token, which is the permission check in front of a decision.
+    """
+    headers = {
+        **(kwargs.pop("headers", None) or {}),
+        "X-Demo-Token": demo_token(),
+        "X-Operator-Token": "demo-approver",
+    }
     return client.post(path, headers=headers, **kwargs)
 
 

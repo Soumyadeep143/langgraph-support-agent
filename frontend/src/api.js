@@ -44,6 +44,10 @@ async function request(path, { method = 'GET', body, timeout = 45000, headers = 
     try {
       const config = await loadConfig()
       if (config?.demo_token) finalHeaders['X-Demo-Token'] = config.demo_token
+      // The operator token is the permission check in front of an approval. On
+      // this public demo /config serves one so a visitor can try the gate; a
+      // private deployment does not, and the API answers 401 without it.
+      if (config?.operator_token) finalHeaders['X-Operator-Token'] = config.operator_token
     } catch {
       /* the request itself will surface the failure */
     }

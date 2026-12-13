@@ -7,6 +7,7 @@ stub mode so every command in this repo works with no key at all.
 
 from __future__ import annotations
 
+import json
 import os
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
@@ -174,3 +175,70 @@ def settings_summary() -> dict[str, Any]:
         "demo_token_required": bool(demo_token()),
         "commit": build_commit(),
     }
+
+
+DEFAULT_OPERATORS = {"demo-approver": {"name": "demo operator", "role": "admin"}}
+
+
+def operators() -> dict[str, dict[str, str]]:
+    """Operator tokens and their roles, from SUPPORT_AGENT_OPERATORS (JSON).
+
+    A token maps to {"name", "role"}. Roles are "viewer", "approver" and
+    "admin"; approving needs approver or admin. The token is the identity: the
+    audit row records the name from here, not the name typed into a form.
+    """
+    raw = (os.environ.get("SUPPORT_AGENT_OPERATORS") or "").strip()
+    if not raw:
+        return dict(DEFAULT_OPERATORS)
+    try:
+        parsed = json.loads(raw)
+    except json.JSONDecodeError:
+        print("[support-agent] SUPPORT_AGENT_OPERATORS is not valid JSON; using the demo operator.")
+        return dict(DEFAULT_OPERATORS)
+    if not isinstance(parsed, dict):
+        return dict(DEFAULT_OPERATORS)
+    out: dict[str, dict[str, str]] = {}
+    for token, value in parsed.items():
+        if not isinstance(value, dict):
+            continue
+        out[str(token)] = {
+            "name": str(value.get("name") or "operator"),
+            "role": str(value.get("role") or "viewer").lower(),
+        }
+    return out or dict(DEFAULT_OPERATORS)
+
+
+def demo_open_approvals() -> bool:
+    """Whether this deployment hands the approver token to visitors.
+
+    True on the public demo so a stranger can try the gate, and it is printed on
+    the System page. Set SUPPORT_AGENT_DEMO_OPEN_APPROVALS=false and the token
+    stops being served, which makes approvals a real permission check.
+    """
+    raw = (os.environ.get("SUPPORT_AGENT_DEMO_OPEN_APPROVALS") or "true").strip().lower()
+    return raw not in {"0", "false", "no", "off"}
+
+
+def tool_mode() -> str:
+    """Whether the irreversible tools are simulated or talk to a real provider.
+
+    "simulated" is the default and the only mode this repository can prove: the
+    refund tools write a local record and the console says money did not move.
+    "live" requires SUPPORT_AGENT_REFUND_PROVIDER_URL and
+    SUPPORT_AGENT_REFUND_PROVIDER_KEY; without them a live deployment refuses
+    the action instead of reporting a refund it cannot confirm.
+    """
+    raw = (os.environ.get("SUPPORT_AGENT_TOOL_MODE") or "simulated").strip().lower()
+    return "live" if raw in {"live", "real", "production"} else "simulated"
+
+
+def refund_provider_url() -> str:
+    return (os.environ.get("SUPPORT_AGENT_REFUND_PROVIDER_URL") or "").strip()
+
+
+def refund_provider_key() -> str:
+    return (os.environ.get("SUPPORT_AGENT_REFUND_PROVIDER_KEY") or "").strip()
+
+
+def refund_provider_configured() -> bool:
+    return bool(refund_provider_url() and refund_provider_key())

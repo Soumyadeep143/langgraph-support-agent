@@ -74,7 +74,8 @@ test.describe('console', () => {
       await expect(page.getByRole('heading', { name: heading, level: 1 })).toBeVisible()
     }
 
-    await expect(page.getByRole('heading', { name: 'Known limits' })).toBeVisible()
+    // Renamed on purpose when the card became 'What this doesn't do yet'.
+    await expect(page.getByRole('heading', { name: /what this doesn't do yet/i })).toBeVisible()
     expect(errors).toEqual([])
   })
 
@@ -91,7 +92,8 @@ test.describe('console', () => {
     await page.getByPlaceholder('your name').fill('E2E reviewer')
     await page.getByRole('button', { name: 'Approve and execute', exact: true }).click()
 
-    await expect(page.getByText('Approved and executed').first()).toBeVisible()
+    // The banner now says what actually happened: recorded locally, no provider called.
+    await expect(page.getByText(/Approved, and recorded in this deployment only/i).first()).toBeVisible()
     await expect(page.getByText(/refund RF-/).first()).toBeVisible()
     await expect(page.getByRole('heading', { name: 'Waiting for a human decision' })).toHaveCount(0)
 

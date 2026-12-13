@@ -11,55 +11,25 @@ DEPLOYMENT_REPORT.md.
 
 from __future__ import annotations
 
-import json
-import threading
-from datetime import datetime, timezone
-from pathlib import Path
 from typing import Any
 
-from .config import state_dir
-
-_LOCK = threading.Lock()
-
-
-def _path() -> Path:
-    return state_dir() / "escalations.json"
-
-
-def _load() -> dict[str, dict[str, Any]]:
-    path = _path()
-    if not path.exists():
-        return {}
-    try:
-        data: dict[str, dict[str, Any]] = json.loads(path.read_text(encoding="utf-8"))
-        return data
-    except (json.JSONDecodeError, OSError):
-        return {}
+from .persistence import FileDecisionStore, decision_store
 
 
 def record(thread_id: str, reason: str, by: str | None = None) -> dict[str, Any]:
-    row = {
-        "thread_id": thread_id,
-        "reason": reason,
-        "by": by or "operator",
-        "at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-    }
-    with _LOCK:
-        data = _load()
-        data[thread_id] = row
-        path = _path()
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps(data, indent=2, sort_keys=True), encoding="utf-8")
-    return row
+    return decision_store().record_escalation(thread_id, reason, by or "operator")
 
 
 def get(thread_id: str) -> dict[str, Any] | None:
-    return _load().get(thread_id)
+    return decision_store().get_escalation(thread_id)
 
 
 def all_rows() -> dict[str, dict[str, Any]]:
-    return _load()
+    return decision_store().all_escalations()
 
 
 def reset() -> None:
-    _path().unlink(missing_ok=True)
+    """Clear the file store (tests). Postgres rows are left alone on purpose."""
+    store = decision_store()
+    if isinstance(store, FileDecisionStore):
+        store.escalation_path.unlink(missing_ok=True)

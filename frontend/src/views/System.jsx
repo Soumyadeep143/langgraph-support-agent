@@ -210,6 +210,32 @@ export default function System({ health, refreshHealth }) {
 
       <Card>
         <CardHeader
+          title="Tools and permissions"
+          subtitle="What the irreversible actions actually do, and who may run them"
+          icon="lock"
+        />
+        <div className="card-body stack" style={{ gap: 10 }}>
+          <p className="tiny muted" style={{ margin: 0 }}>
+            <strong>Tool mode: {health?.tool_mode || 'unknown'}.</strong>{' '}
+            {health?.tool_mode === 'live'
+              ? 'Refunds are sent to the configured payment provider, and a refund is only reported as issued when that provider returns a confirmation reference. If it cannot be reached, the action fails and nothing claims money moved.'
+              : 'Refund and cancellation tools write a local ledger record and no payment provider is called. The console says so on every page that shows a staged action, and a refund is never described as money that moved.'}{' '}
+            Refund provider credentials:{' '}
+            {health?.refund_provider_configured ? 'configured' : 'not configured'}.
+          </p>
+          <p className="tiny muted" style={{ margin: 0 }}>
+            <strong>Approvals are permission-checked.</strong> Approving and escalating need an operator
+            token in <span className="mono">X-Operator-Token</span>; the API resolves that token to a role and
+            records the operator's name from the token, not from the name typed into the form.{' '}
+            {deployment.data?.demo_open_approvals
+              ? `This deployment is a public demo, so GET /config serves the approver token (${deployment.data?.operator_name || 'demo operator'}) and the console sends it for you. Set SUPPORT_AGENT_DEMO_OPEN_APPROVALS=false to stop serving it, which turns this into a private check.`
+              : 'This deployment does not serve an operator token, so approvals require a private one.'}
+          </p>
+        </div>
+      </Card>
+
+      <Card>
+        <CardHeader
           title="What this doesn't do yet"
           subtitle="Stated here, in the place you would look, rather than discovered later"
           icon="alert"

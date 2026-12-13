@@ -47,12 +47,14 @@ def request_json(
     payload: dict[str, Any] | None = None,
     timeout: float = 15.0,
     token: str | None = None,
+    operator_token: str | None = None,
 ) -> tuple[int, dict[str, Any]]:
     """Return (status, body). An HTTP error status is returned, not raised."""
     data = None if payload is None else json.dumps(payload).encode("utf-8")
     headers = {"content-type": "application/json"} if data else {}
     if token:
         headers["X-Demo-Token"] = token
+        headers["X-Operator-Token"] = operator_token or "demo-approver"
     req = urllib.request.Request(url, data=data, headers=headers)
     try:
         with urllib.request.urlopen(req, timeout=timeout) as response:
@@ -137,6 +139,7 @@ def main(argv: list[str] | None = None) -> int:
             # console does instead of assuming they are open.
             _, config = request_json(f"{base}/config")
             token = config.get("demo_token") or ""
+            operator = config.get("operator_token") or "demo-approver"
             status, refused = request_json(
                 f"{base}/tickets",
                 {"message": "Where is my order ORD-1001?", "thread_id": "smoke-refused"},
@@ -183,6 +186,7 @@ def main(argv: list[str] | None = None) -> int:
                 f"{base}/tickets/{thread_id}/approval",
                 {"decision": "approved", "approver": "smoke-test"},
                 token=token,
+                operator_token=operator,
             )
             checks.append(
                 (
@@ -198,6 +202,7 @@ def main(argv: list[str] | None = None) -> int:
                 f"{base}/tickets/{thread_id}/approval",
                 {"decision": "approved", "approver": "smoke-test"},
                 token=token,
+                operator_token=operator,
             )
             checks.append(("gate closes", status == 409, f"second approval returned {status}"))
         finally:
