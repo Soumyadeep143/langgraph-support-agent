@@ -242,7 +242,11 @@ def config() -> dict[str, Any]:
     return {
         "demo_token": token,
         "demo_token_required": bool(token),
-        "mutating_routes": ["POST /tickets", "POST /tickets/{thread_id}/approval"],
+        "mutating_routes": [
+            "POST /tickets",
+            "POST /tickets/{thread_id}/approval",
+            "POST /tickets/{thread_id}/escalate",
+        ],
         "note": (
             "Demo gate, not authentication: it refuses a request that does not carry "
             "the token, which stops drive-by and cross-site writes. It does not stop "
