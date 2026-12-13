@@ -11,7 +11,12 @@ from support_agent.graph import (
     route_after_policy,
     route_after_triage,
 )
-from support_agent.triage import classify_rules, extract_entities, infer_condition, mentions_prior_order
+from support_agent.triage import (
+    classify_rules,
+    extract_entities,
+    infer_condition,
+    mentions_prior_order,
+)
 
 TRIAGE_CASES = [
     # (ticket, expected intent)
@@ -91,7 +96,11 @@ def test_order_id_extraction(text: str, expected: str | None) -> None:
 
 def test_entity_extraction_reads_email_and_customer() -> None:
     entities = extract_entities("CUST-002 here, priya.nair@example.com, order ORD-1004")
-    assert entities == {"order_id": "ORD-1004", "customer_id": "CUST-002", "email": "priya.nair@example.com"}
+    assert entities == {
+        "order_id": "ORD-1004",
+        "customer_id": "CUST-002",
+        "email": "priya.nair@example.com",
+    }
 
 
 def test_condition_inference() -> None:
@@ -121,12 +130,17 @@ def test_route_after_order_lookup() -> None:
     assert route_after_order_lookup({"intent": "order_status"}) == "draft_response"
     assert route_after_order_lookup({"intent": "refund_request"}) == "policy_check"
     assert route_after_order_lookup({"intent": "cancel_order"}) == "policy_check"
-    assert route_after_order_lookup({"intent": "refund_request", "needs_clarification": True}) == "draft_response"
+    assert (
+        route_after_order_lookup({"intent": "refund_request", "needs_clarification": True})
+        == "draft_response"
+    )
 
 
 def test_route_after_policy_sends_eligible_actions_to_the_gate() -> None:
     assert route_after_policy({"pending_action": {"type": "refund"}}) == "pending_notice"
-    assert route_after_policy({"intent": "refund_request", "pending_action": None}) == "draft_response"
+    assert (
+        route_after_policy({"intent": "refund_request", "pending_action": None}) == "draft_response"
+    )
     assert route_after_policy({"intent": "billing_dispute", "pending_action": None}) == "escalate"
 
 

@@ -34,7 +34,10 @@ def test_tools_endpoint_exposes_schemas(client: TestClient) -> None:
 def test_refund_round_trip_through_the_api(client: TestClient) -> None:
     created = client.post(
         "/tickets",
-        json={"message": "I want a refund for ORD-1007, the lamp arrived damaged.", "thread_id": "api-1"},
+        json={
+            "message": "I want a refund for ORD-1007, the lamp arrived damaged.",
+            "thread_id": "api-1",
+        },
     )
     assert created.status_code == 200
     body = created.json()
@@ -46,7 +49,9 @@ def test_refund_round_trip_through_the_api(client: TestClient) -> None:
     assert pending["pending_action"]["amount"] == 89.0
     assert pending["history"][0]["role"] == "customer"
 
-    approved = client.post("/tickets/api-1/approval", json={"decision": "approved", "approver": "ops-lead"})
+    approved = client.post(
+        "/tickets/api-1/approval", json={"decision": "approved", "approver": "ops-lead"}
+    )
     assert approved.status_code == 200
     final = approved.json()
     assert final["status"] == "resolved"

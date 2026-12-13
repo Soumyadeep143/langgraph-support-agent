@@ -1,10 +1,14 @@
-.PHONY: install test eval demo api chat clean
+.PHONY: install test lint eval demo api chat docker clean
 
 install:
-	pip install -r requirements.txt
+	pip install -r requirements-dev.txt
 
 test:
 	python -m pytest tests -q
+
+lint:
+	ruff check .
+	ruff format --check .
 
 eval:
 	python evals/run_evals.py
@@ -20,5 +24,8 @@ api:
 chat:
 	python -m support_agent.cli chat --thread local
 
+docker:
+	docker compose up --build
+
 clean:
-	rm -rf var/*.sqlite var/*.json var/*.jsonl .pytest_cache **/__pycache__
+	rm -rf var/*.sqlite var/*.json var/*.jsonl .pytest_cache .ruff_cache **/__pycache__

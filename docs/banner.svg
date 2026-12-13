@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="260" viewBox="0 0 1200 260" role="img" aria-label="langgraph-support-agent: a support-triage agent that stops at a human before it moves money">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0d1117"/>
+      <stop offset="1" stop-color="#161b22"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="1200" height="260" fill="url(#bg)"/>
+  <rect x="0" y="0" width="1200" height="260" fill="none" stroke="#30363d" stroke-width="1"/>
+  <rect x="0" y="0" width="6" height="260" fill="#3fb950"/>
+
+  <g font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">
+    <text x="56" y="86" fill="#8b949e" font-size="17" letter-spacing="3">LANGGRAPH &#183; LANGCHAIN TOOLS &#183; FASTAPI</text>
+    <text x="54" y="146" fill="#e6edf3" font-size="46" font-weight="600">langgraph-support-agent</text>
+    <text x="56" y="184" fill="#8b949e" font-size="20">A support-triage agent that stops at a human before it moves money.</text>
+  </g>
+
+  <g font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="15">
+    <rect x="56" y="206" width="150" height="30" rx="15" fill="none" stroke="#30363d"/>
+    <text x="76" y="226" fill="#c9d1d9">100 tests pass</text>
+
+    <rect x="218" y="206" width="132" height="30" rx="15" fill="none" stroke="#30363d"/>
+    <text x="238" y="226" fill="#c9d1d9">30-case eval</text>
+
+    <rect x="362" y="206" width="150" height="30" rx="15" fill="none" stroke="#30363d"/>
+    <text x="382" y="226" fill="#c9d1d9">human approval</text>
+
+    <rect x="524" y="206" width="126" height="30" rx="15" fill="none" stroke="#30363d"/>
+    <text x="544" y="226" fill="#c9d1d9">no API key</text>
+  </g>
+
+  <g transform="translate(1010, 92)">
+    <rect x="0" y="0" width="120" height="86" rx="12" fill="none" stroke="#3fb950" stroke-width="2"/>
+    <rect x="40" y="26" width="10" height="34" rx="4" fill="#3fb950"/>
+    <rect x="64" y="26" width="10" height="34" rx="4" fill="#3fb950"/>
+    <text x="60" y="118" fill="#8b949e" font-size="13" text-anchor="middle"
+          font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">interrupt()</text>
+  </g>
+</svg>

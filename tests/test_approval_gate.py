@@ -14,7 +14,9 @@ def test_eligible_refund_parks_at_the_gate_without_executing() -> None:
     from support_agent.service import SupportAgent
 
     agent = SupportAgent()
-    result = agent.handle_message("gate-1", "I want a refund for ORD-1007, the lamp arrived damaged.")
+    result = agent.handle_message(
+        "gate-1", "I want a refund for ORD-1007, the lamp arrived damaged."
+    )
 
     assert result.status == "awaiting_approval"
     assert result.requires_approval is True

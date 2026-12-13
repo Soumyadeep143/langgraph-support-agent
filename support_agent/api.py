@@ -1,6 +1,6 @@
 """FastAPI service.
 
-    uvicorn support_agent.api:app --reload --port 8000
+    uvicorn support_agent.api:app --port 8000
 
 Endpoints
     GET  /health                       provider, model, tools, checkpointer
@@ -13,29 +13,98 @@ A ticket that needs a money-moving action comes back with
 ``status: "awaiting_approval"`` and the staged ``pending_action``. Nothing is
 executed until ``POST /tickets/{thread_id}/approval`` returns
 ``decision: "approved"``.
+
+Operational behaviour
+    * every log line is one JSON object, tagged with a request id that is also
+      returned in the ``X-Request-ID`` response header (or reused from the request)
+    * the checkpointer is closed on shutdown, so SIGTERM exits cleanly
+    * ``/health`` is a dependency-free liveness and readiness probe
 """
 
 from __future__ import annotations
 
+import time
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from typing import Any, Literal
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request, Response
 from pydantic import BaseModel, Field
 
 from . import __version__
 from .config import settings_summary
+from .logging import REQUEST_ID_HEADER, get_logger, set_request_id
+from .memory import close_checkpointer
 from .service import NoPendingApproval, SupportAgent, get_agent
 from .tools import ALL_TOOLS
+
+log = get_logger()
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+    agent = get_agent()
+    settings = settings_summary()
+    log.info(
+        "startup",
+        extra={
+            "event": "startup",
+            "provider": settings["provider"],
+            "checkpointer": type(agent.checkpointer).__name__,
+        },
+    )
+    try:
+        yield
+    finally:
+        close_checkpointer(agent.checkpointer)
+        log.info("shutdown", extra={"event": "shutdown"})
+
 
 app = FastAPI(
     title="LangGraph support-triage agent",
     version=__version__,
+    lifespan=lifespan,
     description=(
         "A LangGraph agent that triages a support ticket, calls order / refund / "
         "knowledge-base tools, keeps conversation memory per thread, and stops at a "
         "human approval gate before any irreversible action."
     ),
 )
+
+
+@app.middleware("http")
+async def request_context(request: Request, call_next) -> Response:
+    request_id = set_request_id(request.headers.get(REQUEST_ID_HEADER))
+    started = time.perf_counter()
+    log.info(
+        "http.request",
+        extra={"event": "http.request", "method": request.method, "path": request.url.path},
+    )
+    try:
+        response = await call_next(request)
+    except Exception:
+        log.exception(
+            "http.error",
+            extra={
+                "event": "http.error",
+                "method": request.method,
+                "path": request.url.path,
+                "duration_ms": round((time.perf_counter() - started) * 1000, 1),
+            },
+        )
+        raise
+    response.headers[REQUEST_ID_HEADER] = request_id
+    log.info(
+        "http.response",
+        extra={
+            "event": "http.response",
+            "method": request.method,
+            "path": request.url.path,
+            "http_status": response.status_code,
+            "duration_ms": round((time.perf_counter() - started) * 1000, 1),
+        },
+    )
+    return response
 
 
 class TicketIn(BaseModel):
@@ -48,7 +117,9 @@ class TicketIn(BaseModel):
 
 class ApprovalIn(BaseModel):
     decision: Literal["approved", "rejected"]
-    approver: str | None = Field(default=None, description="Who approved it (recorded on the action)")
+    approver: str | None = Field(
+        default=None, description="Who approved it (recorded on the action)"
+    )
     note: str | None = Field(default=None, description="Reason, shown to the customer if rejected")
 
 

@@ -170,14 +170,18 @@ def print_table(results: list[dict], summary: dict, provider: str, clock: str) -
             print(f"    {name}: expected {expected!r}, got {got!r}")
         print(f"    reply: {actual['response'][:220]}")
     print()
-    print(f"Per-case pass rate: {summary['passed']}/{summary['cases']} "
-          f"({summary['overall_pass_rate'] * 100:.1f}%)")
+    print(
+        f"Per-case pass rate: {summary['passed']}/{summary['cases']} "
+        f"({summary['overall_pass_rate'] * 100:.1f}%)"
+    )
     for name in ("intent", "tools", "status", "gate", "order", "cit"):
         if name in summary["per_check"]:
             entry = summary["per_check"][name]
             print(f"  {name:<7} {entry['passed']}/{entry['total']} ({entry['rate'] * 100:.1f}%)")
-    print(f"Overall pass rate: {summary['passed']}/{summary['cases']} cases "
-          f"({summary['overall_pass_rate'] * 100:.1f}%)")
+    print(
+        f"Overall pass rate: {summary['passed']}/{summary['cases']} cases "
+        f"({summary['overall_pass_rate'] * 100:.1f}%)"
+    )
 
 
 def print_markdown(results: list[dict], summary: dict) -> None:
@@ -196,13 +200,15 @@ def print_markdown(results: list[dict], summary: dict) -> None:
             f"| {gate} | {verdict} |"
         )
     print()
-    print(f"**{summary['passed']}/{summary['cases']} cases pass "
-          f"({summary['overall_pass_rate'] * 100:.1f}%).** Per check: "
-          + ", ".join(
-              f"{name} {entry['passed']}/{entry['total']}"
-              for name, entry in summary["per_check"].items()
-          )
-          + ".")
+    print(
+        f"**{summary['passed']}/{summary['cases']} cases pass "
+        f"({summary['overall_pass_rate'] * 100:.1f}%).** Per check: "
+        + ", ".join(
+            f"{name} {entry['passed']}/{entry['total']}"
+            for name, entry in summary["per_check"].items()
+        )
+        + "."
+    )
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -212,12 +218,20 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--json", action="store_true", help="machine-readable results")
     parser.add_argument("--markdown", action="store_true", help="markdown table for the README")
     parser.add_argument("--strict", action="store_true", help="exit 1 if any case fails")
+    parser.add_argument(
+        "--log-level",
+        default="WARNING",
+        help="log level for the agent's JSON logs on stderr (default WARNING keeps the report clean)",
+    )
     args = parser.parse_args(argv)
 
     prepare_environment(tempfile.mkdtemp(prefix="support-eval-"))
 
     from support_agent.config import llm_settings, now
+    from support_agent.logging import configure_logging
     from support_agent.service import SupportAgent
+
+    configure_logging(args.log_level)
 
     cases = load_cases(Path(args.cases), args.limit)
     agent = SupportAgent()
@@ -235,8 +249,14 @@ def main(argv: list[str] | None = None) -> int:
                     "approve": case.get("approve"),
                     "checks": {"intent": False},
                     "passed": False,
-                    "actual": {"response": f"ERROR {type(exc).__name__}: {exc}", "intent": "",
-                               "tools": [], "status": "", "order_id": None, "kb_citations": []},
+                    "actual": {
+                        "response": f"ERROR {type(exc).__name__}: {exc}",
+                        "intent": "",
+                        "tools": [],
+                        "status": "",
+                        "order_id": None,
+                        "kb_citations": [],
+                    },
                 }
             )
     summary = summarise(results)
@@ -244,19 +264,32 @@ def main(argv: list[str] | None = None) -> int:
     provider = f"{settings.provider}:{settings.model}"
 
     if args.json:
-        print(json.dumps(
-            {
-                "provider": provider,
-                "frozen_now": now().isoformat(),
-                "summary": summary,
-                "results": [
-                    {key: item[key] for key in ("id", "note", "turns", "expect", "approve", "checks", "passed")}
-                    | {"actual": {k: v for k, v in item["actual"].items() if k != "response"}}
-                    for item in results
-                ],
-            },
-            indent=2,
-        ))
+        print(
+            json.dumps(
+                {
+                    "provider": provider,
+                    "frozen_now": now().isoformat(),
+                    "summary": summary,
+                    "results": [
+                        {
+                            key: item[key]
+                            for key in (
+                                "id",
+                                "note",
+                                "turns",
+                                "expect",
+                                "approve",
+                                "checks",
+                                "passed",
+                            )
+                        }
+                        | {"actual": {k: v for k, v in item["actual"].items() if k != "response"}}
+                        for item in results
+                    ],
+                },
+                indent=2,
+            )
+        )
     elif args.markdown:
         print_markdown(results, summary)
     else:

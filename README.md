@@ -1,9 +1,14 @@
-# LangGraph support-triage agent
+![langgraph-support-agent](docs/banner.svg)
 
-A support agent that reads an incoming ticket, decides what it is, calls the right
-tools, keeps the conversation in memory, and **stops at a human approval gate before
-it refunds, credits or cancels anything**. Runs as a FastAPI service or a CLI, needs
-no API key to work, and ships a 30-case eval suite plus 100 tests.
+<p align="center">
+  <img alt="python" src="https://img.shields.io/badge/python-3.10%2B-blue">
+  <img alt="tests" src="https://img.shields.io/badge/tests-100%20passing-brightgreen">
+  <img alt="eval" src="https://img.shields.io/badge/eval-30%2F30%20cases-brightgreen">
+  <img alt="license: MIT" src="https://img.shields.io/badge/license-MIT-green">
+  <img alt="last commit" src="https://img.shields.io/github/last-commit/Soumyadeep143/langgraph-support-agent">
+</p>
+
+**A support agent that reads a ticket, calls the right tools, and stops at a human before it refunds, credits or cancels anything.** One LangGraph state graph, six LangChain tools, memory per conversation, a FastAPI service and a CLI, a 30-case eval suite and 100 tests. It runs with no API key at all.
 
 ```
 $ python -m support_agent.cli ticket --message "I want a refund for ORD-1007, the lamp arrived damaged."
@@ -20,35 +25,53 @@ agent>
   regardless of the return window, so the full 89.00 USD can be refunded.
 
   I have staged a refund of 89.00 USD on ORD-1007. A colleague has to approve it
-  before anything moves, so nothing has been refunded or cancelled yet. I will
-  confirm as soon as it is approved.
+  before anything moves, so nothing has been refunded or cancelled yet.
 
 Nothing has been executed. Approve or reject with:
   python -m support_agent.cli approve --thread t-04aa1bde154c --decision approved --approver <your name>
 ```
 
-## The problem
+## Why this exists
 
-Support queues carry a mix of five very different jobs: answer a question, look
-something up, apply a policy, move money, or hand the customer to a person. A single
-LLM call with a pile of tools in front of it does all five badly. It guesses when a
-lookup comes back empty, it refunds the wrong order when the customer says "the last
-one", and there is no way to point at the moment before it spent money.
+Support queues mix five different jobs: answer a question, look something up, apply a policy, move money, hand the customer to a person. One LLM call with a pile of tools in front of it does all five badly. It guesses when a lookup comes back empty, refunds the wrong order when the customer says "the last one", and there is no point in the trace where you can say "stop, a human decides this".
 
-This project splits that work into a graph with explicit state:
+This repo splits that work into a graph with explicit state. Triage is its own decision, with the label on the state so routing is inspectable. Tools own the facts, so the model never invents an amount. Irreversible actions sit behind a real graph suspension. When the model or the network is not there, a deterministic path takes over and the demo still runs.
 
-* **Triage is its own decision.** Nine intents, with the classification recorded on
-  the state so routing is inspectable and testable, not buried in a prompt.
-* **Tools do the facts.** Order data, refund policy and the knowledge base are
-  deterministic functions with JSON schemas. The model never invents an amount.
-* **Irreversible actions sit behind a gate.** `issue_refund` and `cancel_order` are
-  only reachable through a LangGraph `interrupt()`, so the run genuinely stops, the
-  state is checkpointed, and a human has to resume it.
-* **It degrades instead of failing.** No API key, a rate limit, or a broken provider
-  falls back to a rule-based classifier and templated replies, so the demo, the tests
-  and the eval suite always run.
+## The graph
 
-## Architecture
+```mermaid
+flowchart TD
+    START([ticket]) --> ingest["ingest<br/>resolve customer and order<br/>reset turn state"]
+    ingest --> triage{"triage<br/>intent · urgency · sentiment"}
+
+    triage -->|order intents| order_lookup["order_lookup"]
+    triage -->|kb intents| kb_search["kb_search"]
+    triage -->|complaint / unknown| escalate["escalate"]
+
+    order_lookup -->|refund, cancel, billing| policy_check["policy_check<br/>refund_eligibility"]
+    order_lookup -->|status question| draft_response["draft_response"]
+    order_lookup -->|ambiguous order| draft_response
+
+    policy_check -->|eligible| pending_notice["pending_notice<br/>'staged, not executed'"]
+    policy_check -->|not eligible| draft_response
+    policy_check -->|billing, no credit| escalate
+
+    pending_notice --> approval_gate{{"approval_gate<br/>interrupt() · human decision"}}
+    approval_gate -->|approved| execute_action["execute_action<br/>issue_refund / cancel_order"]
+    approval_gate -->|rejected| draft_response
+
+    kb_search -->|no hits| escalate
+    kb_search -->|hits| draft_response
+
+    escalate --> draft_response
+    execute_action --> draft_response
+    draft_response --> END([reply])
+```
+
+Ten nodes, six conditional edges. The dotted-line edges into `draft_response` are the short paths: an ineligible refund or a rejected approval ends in an explanation, not an action.
+
+<details>
+<summary>The same graph as plain text</summary>
 
 ```
                      customer message (CLI / HTTP)
@@ -102,157 +125,64 @@ This project splits that work into a graph with explicit state:
               +--------------------------------------+
 ```
 
-Every box is a LangGraph node and every arrow is an edge or a conditional edge, so
-the picture is the code. `python -c "from support_agent.graph import graph_mermaid;
-print(graph_mermaid())"` prints the same graph as Mermaid.
+</details>
 
-### Nodes
+`python -c "from support_agent.graph import graph_mermaid; print(graph_mermaid())"` prints the generated Mermaid source, so the diagram cannot drift from the code.
 
-| Node | Does | Tools |
-| --- | --- | --- |
-| `ingest` | Parses the ticket, resolves customer and order, resets per-turn state | - |
-| `triage` | Intent, urgency, sentiment. LLM when a key is set, rules otherwise | - |
-| `order_lookup` | Finds the order: by id, then by product named, then latest on the account | `order_lookup` |
-| `kb_search` | Help-centre search for how-tos, compatibility, troubleshooting, account help | `kb_search` |
-| `policy_check` | Refund / credit / cancellation eligibility and amount; stages an action if allowed | `refund_eligibility`, `kb_search` |
-| `pending_notice` | Tells the customer what is staged, before the gate holds it | - |
-| `approval_gate` | `interrupt()` and waits for a human decision | - |
-| `execute_action` | Runs the approved irreversible tool | `issue_refund` / `cancel_order` |
-| `escalate` | Hands the ticket to a human queue with a reference and SLA | `create_escalation` |
-| `draft_response` | Writes the reply, cites articles, updates customer memory | - |
+## What it does
 
-### Routing
+- **Nine intents, routed by a graph, not a prompt.** `order_status`, `refund_request`, `cancel_order`, `billing_dispute`, `product_question`, `technical_issue`, `account_access`, `complaint`, `unknown`.
+- **Six LangChain tools with JSON schemas.** `order_lookup`, `refund_eligibility`, `kb_search`, `create_escalation` are read or safe; `issue_refund` and `cancel_order` are irreversible and reachable only through the approval gate.
+- **A real approval gate.** `langgraph.types.interrupt()` suspends the run, checkpoints the state and hands the staged action to a human. The decision comes back through `Command(resume=...)`, from the CLI or from HTTP. A test asserts the gate is the only path into `execute_action`.
+- **Policy as data.** `data/refund_policy.json` holds the 30-day refund window, the 15-day opened-item window with a 10% restocking fee, the 12-hour cancellation window, the non-refundable categories, and `approval_threshold_usd: 0`, so nothing is ever auto-approved.
+- **Memory that survives a restart.** A SQLite checkpointer keyed by `thread_id` keeps messages, the resolved order and the pending action. Turn two of `"Where is my order ORD-1004?"` then `"Can I get a refund for it?"` resolves "it" to ORD-1004.
+- **It refuses to guess.** An ambiguous order on a multi-order account gets a question, not a refund of the latest order. A damaged item with no knowledge-base answer escalates instead of inventing steps.
+- **Two interfaces, one graph.** FastAPI (`POST /tickets`, `POST /tickets/{id}/approval`) and a CLI (`ticket`, `approve`, `chat`, `history`, `tools`, `serve`).
+- **No key required.** With no provider key it runs a deterministic rule classifier and templated replies that cite articles. With `GROQ_API_KEY`, `GEMINI_API_KEY` or `OPENAI_API_KEY` it uses that provider on a free tier, and a failed call degrades to the stub instead of breaking a ticket.
+- **Structured logs with request ids.** One JSON object per line, `X-Request-ID` in and out, so an HTTP request and the graph turn it triggered share one id. The customer's message text is never logged.
 
-| Intent | Path | Typical tools |
-| --- | --- | --- |
-| `order_status` | lookup, answer | `order_lookup` |
-| `refund_request` | lookup, policy, gate | `order_lookup`, `refund_eligibility`, `issue_refund` |
-| `cancel_order` | lookup, policy, gate | `order_lookup`, `refund_eligibility`, `cancel_order` |
-| `billing_dispute` | lookup, policy article, policy, gate (or escalate) | `order_lookup`, `kb_search`, `refund_eligibility`, `issue_refund` |
-| `product_question` | knowledge base | `kb_search` |
-| `technical_issue` | knowledge base, escalate when nothing matches | `kb_search`, `create_escalation` |
-| `account_access` | knowledge base, escalate when nothing matches | `kb_search`, `create_escalation` |
-| `complaint` | escalate | `create_escalation` |
-| `unknown` | escalate | `create_escalation` |
-
-## The approval gate
-
-`approval_gate` calls `langgraph.types.interrupt(payload)`. That does three things at
-once, and all three matter:
-
-1. **The run stops.** `graph.invoke` returns with the payload instead of a finished
-   turn. The caller gets `status: "awaiting_approval"` plus the exact staged action:
-   type, order, amount, currency, reason code and the policy articles behind it.
-2. **The state is checkpointed.** Messages, resolved customer and order, tool results
-   and the pending action are written to the checkpointer under the thread id. A
-   different process can pick the thread up, which is how the CLI resumes a ticket a
-   colleague staged in another shell.
-3. **Nothing has moved.** `issue_refund` and `cancel_order` live only in
-   `execute_action`, and the only edge into `execute_action` comes from
-   `approval_gate`. A test asserts exactly that (`test_execute_action_is_only_reachable_through_the_gate`),
-   and `execute_action` refuses to run if the decision is not `approved`.
-
-Resuming is one call with the decision:
-
-```python
-agent.resume(thread_id, "approved", approver="ops-lead", note="verified with the customer")
-# or
-POST /tickets/{thread_id}/approval  {"decision": "approved", "approver": "ops-lead"}
-```
-
-Three things the gate deliberately does **not** do:
-
-* It does not stage an action it cannot justify. An ineligible refund, an expired
-  cancellation window and a gift card stop at `draft_response` with the policy
-  explanation, so the queue only sees decisions a human can actually make.
-* It does not guess which order to act on. If the customer says "the last one" and the
-  account has three orders, the agent asks which one and stages nothing.
-* It does not treat a rejection as an error. The customer gets a plain explanation,
-  the order is untouched, and the thread stays open for more context.
-
-## Tools
-
-Six LangChain tools (`langchain_core.tools.StructuredTool`, JSON schema attached, so
-they can also be bound to a model with `llm.bind_tools(ALL_TOOLS)`):
-
-| Tool | Kind | Returns |
-| --- | --- | --- |
-| `order_lookup` | read | Order, customer, `matched_by` (id / item match / latest), orders on the account |
-| `refund_eligibility` | read | Eligible, amount, reason code, explanation, policy refs, `requires_approval` |
-| `kb_search` | read | Ranked articles with id, title, score, snippet |
-| `create_escalation` | write (safe) | Escalation id, queue, SLA hours |
-| `issue_refund` | **irreversible** | Refund record |
-| `cancel_order` | **irreversible** | Cancellation record |
-
-The policy engine is data, not prose: `data/refund_policy.json` holds the 30-day
-refund window, the 15-day opened-item window with a 10% restocking fee, the 12-hour
-cancellation window, the non-refundable categories and `approval_threshold_usd: 0`
-(no action is ever auto-approved).
-
-## Memory
-
-* **Within a thread:** a checkpointer keyed by `thread_id` keeps messages, the
-  resolved order and the pending action. Turn two of `"Where is my order ORD-1004?"`
-  then `"Can I get a refund for it?"` resolves "it" to ORD-1004 without asking again.
-* **Across threads:** `CustomerMemory` keeps a small per-customer profile (contact
-  count, last intent, last thread) in `var/customer_memory.json`. It is advisory
-  context for the reply and never an input to eligibility or routing.
-* **Across processes:** SQLite is the default checkpointer, so a staged ticket survives
-  a restart. `SUPPORT_AGENT_CHECKPOINTER=memory` keeps everything in process (what the
-  tests and the eval suite use).
-
-## Models: free tier, or none at all
-
-| `SUPPORT_AGENT_PROVIDER` | Needs | Notes |
-| --- | --- | --- |
-| `auto` (default) | nothing | Picks the first provider whose key is set, else stub |
-| `stub` | nothing | Deterministic rules and templates, no network |
-| `groq` | `GROQ_API_KEY` | Free tier, OpenAI-compatible chat completions |
-| `gemini` | `GEMINI_API_KEY` or `GOOGLE_API_KEY` | Google AI Studio free tier |
-| `openai` | `OPENAI_API_KEY`, optional `OPENAI_BASE_URL` | Also covers Together, vLLM, Ollama at `http://localhost:11434/v1` |
-
-No key is ever written into the repo: `.env` is gitignored and `.env.example` lists
-the variables. One failed call disables the provider for the process and the graph
-continues in stub mode, so a rate limit degrades the demo instead of breaking a
-ticket.
-
-## How to run
+## Quickstart
 
 ```bash
-pip install -r requirements.txt        # or: make install
+git clone https://github.com/Soumyadeep143/langgraph-support-agent.git
+cd langgraph-support-agent
+pip install -r requirements-dev.txt      # runtime plus pytest and ruff
+```
 
-# CLI: one ticket, then approve the staged action
+```bash
+# one ticket, then approve the staged action from a second process
 python -m support_agent.cli ticket --message "I want a refund for ORD-1007, the lamp arrived damaged."
 python -m support_agent.cli approve --thread <thread-id> --decision approved --approver ops-lead
 
-# CLI: interactive multi-turn session (prompts you to approve staged actions)
+# interactive session, multi-turn, prompts you to approve staged actions
 python -m support_agent.cli chat --thread local
 
-# API
+# the API
 uvicorn support_agent.api:app --port 8000
 curl -s localhost:8000/tickets -H 'content-type: application/json' \
   -d '{"message":"I was charged twice for ORD-1001","thread_id":"demo"}'
 curl -s localhost:8000/tickets/demo/approval -H 'content-type: application/json' \
   -d '{"decision":"approved","approver":"ops-lead"}'
 
-# Eval suite and tests
+# eval suite and tests
 python evals/run_evals.py
 python -m pytest tests -q
 ```
 
-`make test`, `make eval`, `make chat`, `make api` wrap the same commands.
+Docker, if you prefer a container:
 
-Useful flags: `ticket --json` prints the whole turn result (intent, tool calls, tool
-results, pending action, reply). `run_evals.py --markdown` regenerates the table
-below, `--json` emits machine-readable results, `--strict` exits non-zero if any case
-fails.
+```bash
+docker compose up --build          # http://localhost:8000/health
+docker build -t support-agent .    # multi-stage, slim base, non-root user
+```
+
+Optional: copy `.env.example` to `.env` to set a provider key. `make test`, `make eval`, `make lint`, `make chat`, `make api` wrap the common commands.
+
+Useful flags: `ticket --json` prints the whole turn (intent, tool calls, tool results, pending action, reply). `run_evals.py --markdown` regenerates the table below, `--json` emits machine-readable results, `--strict` exits non-zero if a case fails.
 
 ## Eval results
 
-30 cases, each with the intent, the exact ordered tool calls, the expected status and
-(where relevant) the resolved order. The runner also checks the gate directly: that
-the run really parked at `awaiting_approval`, that no irreversible tool ran before the
-decision, and that an approved case actually executed it.
+30 cases, each declaring the intent, the exact ordered tool calls, the expected status and, where relevant, the resolved order. The runner also checks the gate directly: that the run really parked at `awaiting_approval`, that no irreversible tool ran before the decision, and that an approved case actually executed it.
 
 <!-- EVAL_TABLE_START -->
 | # | Case | Ticket (trimmed) | Expected route | Expected tools | Gate | Result |
@@ -291,83 +221,38 @@ decision, and that an approved case actually executed it.
 **30/30 cases pass (100.0%).** Per check: intent 30/30, tools 30/30, status 30/30, order 14/14, gate 7/7, cit 5/5.
 <!-- EVAL_TABLE_END -->
 
-Reproduce with `python evals/run_evals.py`; the table is the output of
-`python evals/run_evals.py --markdown`. The clock is frozen at
-`2026-12-13T10:00:00+05:30` and each run uses a throwaway state directory, so refund
-windows, cancellation windows and checkpoints are identical on every machine and
-refunds issued during a run never leak into the fixtures.
+Reproduce with `python evals/run_evals.py`. The table above is the output of `python evals/run_evals.py --markdown`. The clock is frozen at `2026-12-13T10:00:00+05:30` and every run uses a throwaway state directory, so refund windows, cancellation windows and checkpoints are identical on every machine, and refunds issued during a run never leak into the fixtures.
 
-### What this number does and does not mean
+**What that number does and does not mean.** 100% in stub mode measures the deterministic rule classifier and the policy engine against the cases in `evals/cases.jsonl`. Those rules and those cases were written in the same session, so this is a regression suite, not a generalisation benchmark: it will catch a broken route, a reordered tool call or a gate that stops holding, and it says nothing about how a model would label a ticket it has never seen. With a provider key set, the same script scores the model's triage and replies, and that number is the one worth quoting for model quality.
 
-It is 100% in **stub mode**, which measures the deterministic rule classifier and the
-policy engine against the cases in `evals/cases.jsonl`. Those rules and those cases
-were written in the same session, so this is a regression suite, not a
-generalisation benchmark: it will catch a broken route, a reordered tool call or a
-gate that stops holding, and it says nothing about how a model would label a ticket it
-has never seen. With a provider key set, the same script scores the model's triage
-and reply instead, and that number is the one worth quoting for model quality.
+Two cases encode judgement rather than keyword matching. `c27` is a refund request that also says "escalate this", and it goes to a human, because the customer asked for one. `c13` is an ambiguous order on a three-order account, which must ask which order and stage nothing.
 
-Two cases are worth reading closely because they encode judgement, not keyword
-matching: `c27` (a refund request that also says "escalate this" goes to a human,
-because the customer asked for one) and `c13` (an ambiguous order on a three-order
-account must ask rather than refund the latest order).
+## Design decisions
 
-## Tests
+**The gate is a graph edge, not a flag.** `issue_refund` and `cancel_order` live only in `execute_action`, and the only edge into `execute_action` comes from `approval_gate`. That is checkable, so a test checks it (`test_execute_action_is_only_reachable_through_the_gate`), and `execute_action` independently refuses to run without an approved decision. A boolean would have been easier and would have been wrong the first time someone added a node.
 
-100 tests, no network, no key:
+**The customer is told what is staged, before the gate holds it.** `pending_notice` runs before the interrupt, so a ticket that needs approval still gets an answer in the same turn: what the policy says, what is staged, and that nothing has moved. The confirmation comes after the decision.
 
-| File | Covers |
-| --- | --- |
-| `tests/test_routing.py` | 27 triage cases, entity extraction, condition inference, and every conditional edge function |
-| `tests/test_tools.py` | Order resolution paths, the full refund/credit/cancellation policy matrix, KB ranking, escalation |
-| `tests/test_approval_gate.py` | Staging does not execute, approval executes once, rejection leaves the order alone, the gate is the only way in |
-| `tests/test_memory.py` | Cross-turn order resolution, thread isolation, history, customer memory |
-| `tests/test_api.py` | Health, tools, the ticket/approval round trip, 409 and 404 paths |
-| `tests/test_llm.py` | Both LLM wire formats against a local stub server, and the degrade-to-stub path |
+**Policy lives in a file, not in a prompt.** Windows, fees and non-refundable categories are JSON read by `refund_eligibility`, which returns a machine-readable reason code with the amount. The reply text is generated from that result. Swapping the policy does not mean retraining anything.
 
-```bash
-$ python -m pytest tests -q
-100 passed
-```
+**Triage has a deterministic tier.** The rule scorer is not a fallback bolted on for the demo: it is the path the tests and the eval suite exercise, and it is what makes the repo runnable with no key. The LLM tier returns the same `Triage` object, so the graph does not branch on which one ran; `triage_source` records it.
 
-## Layout
+**Memory is scoped to the thread, with a small profile across threads.** The checkpointer holds the conversation. `CustomerMemory` holds a contact count and last intent per customer for the reply only. Neither is an input to eligibility, so memory cannot change whether money moves.
 
-```
-langgraph-support-agent/
-├── support_agent/
-│   ├── graph.py        state graph, conditional edges, mermaid export
-│   ├── nodes.py        ingest, triage, tools, gate, execute, escalate, reply
-│   ├── state.py        SupportState, intent sets
-│   ├── triage.py       rule classifier, entity and condition extraction, LLM triage
-│   ├── llm.py          provider adapter (groq / gemini / openai-compatible)
-│   ├── memory.py       checkpointer factory, customer memory
-│   ├── service.py      SupportAgent: turns, resume, history
-│   ├── api.py          FastAPI service
-│   ├── cli.py          argparse CLI
-│   └── tools/          the six tools plus the fixture-backed store
-├── data/               orders, customers, refund policy, knowledge base
-├── evals/              cases.jsonl (30 cases) and run_evals.py
-├── tests/              100 tests
-├── var/                runtime state (gitignored): checkpoints, customer memory
-├── requirements.txt
-└── Makefile
-```
+**The agent asks instead of assuming.** When the order match came from "your latest order" on an account with more than one, the graph routes to a clarification instead of staging an action. Refunding the wrong order is the failure mode that costs a real customer real money.
 
-## Design notes and limits
+## Limits, and what I would do next
 
-* **The backend is fixtures.** `tools/store.py` loads JSON and keeps refunds in an
-  in-process overlay so a demo never rewrites its own data. Swap `SupportStore` for
-  your OMS and payment ledger; nothing else changes.
-* **The duplicate-charge check is a stand-in.** `refund_eligibility(kind="credit")`
-  credits the order total. A real implementation would read two settled entries from
-  the payment ledger, which is why an out-of-window dispute escalates to billing
-  instead of resolving.
-* **SQLite is fine for one process.** The checkpointer is safe for the CLI and a single
-  uvicorn worker. Several workers need a shared saver (Postgres) before you trust
-  concurrent writes to the same thread.
-* **Triage thresholds are tuned to this catalogue.** The rule scorer is a fallback, not
-  a classifier to scale; adding intents means adding cases to `evals/cases.jsonl`
-  first.
-* **The reply text is templated in stub mode.** It is grounded in tool results and
-  cites articles, but it is not a model. Set a key to see model-written replies over
-  the same grounded facts.
+- **The backend is fixtures.** `tools/store.py` loads JSON and keeps refunds in an in-process overlay so a demo never rewrites its own data. Replace `SupportStore` with your OMS and payment ledger; nothing else changes.
+- **The duplicate-charge check is a stand-in.** `refund_eligibility(kind="credit")` credits the order total. A real implementation reads two settled entries from the payment ledger, which is why an out-of-window dispute escalates to billing instead of resolving.
+- **LLM mode is wired and unit-tested, not proven against a live provider.** Both wire formats are exercised against a local stub server, along with the degrade-to-stub path, but there is no recorded run against a real free-tier model in this repo. That is the first thing I would add: a nightly run of the eval suite against Groq and Gemini, with the scores committed next to the stub numbers.
+- **SQLite is single-writer.** Fine for the CLI and one uvicorn worker. Several workers need a shared saver (Postgres) before concurrent writes to one thread are safe, which is why the Dockerfile pins one worker.
+- **Triage thresholds are tuned to this catalogue.** Adding intents means adding cases to `evals/cases.jsonl` first. The rule scorer is a fallback, not a classifier to scale.
+- **Python 3.12 and the Docker image are untested here.** Everything in this repo was built and run on Python 3.10. The Dockerfile targets 3.12 and was not built in this environment, so treat the image as unverified until the first real `docker build` runs.
+- **No CI pipeline yet.** The repo ships the ruff config, the pinned dev requirements and the `make` targets a pipeline would run, but the workflow file is not committed.
+- **The reply text is templated in stub mode.** Grounded in tool results and citing articles, but not a model. Set a key to see model-written replies over the same facts.
+- **Next features, in order of value:** a real ledger integration for credits, an approval UI with a queue instead of a CLI call, per-tenant policy files, and a replay tool that reruns a stored thread against a new graph version.
+
+## License
+
+MIT. See [LICENSE](LICENSE). Copyright (c) 2026 Soumyadeep Sarkar.

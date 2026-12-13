@@ -100,7 +100,9 @@ def test_gift_card_is_not_refundable() -> None:
 
 
 def test_digital_download_is_not_refundable() -> None:
-    assert eligibility(order_id="ORD-1011", kind="refund")["reason_code"] == "category_non_refundable"
+    assert (
+        eligibility(order_id="ORD-1011", kind="refund")["reason_code"] == "category_non_refundable"
+    )
 
 
 def test_cancellation_inside_the_window_is_eligible() -> None:

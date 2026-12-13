@@ -20,10 +20,10 @@ from langgraph.types import interrupt
 from .config import now
 from .llm import get_client
 from .memory import get_customer_memory
-from .triage import extract_entities, infer_condition, mentions_prior_order, triage
 from .tools import TOOL_MAP
 from .tools.escalation import QUEUES
 from .tools.store import get_store
+from .triage import extract_entities, infer_condition, mentions_prior_order, triage
 
 CITATION_RE = re.compile(r"\bKB-[A-Z]+-\d+\b")
 APPROVE_WORDS = {"approved", "approve", "yes", "ok", "y", "true"}
@@ -50,7 +50,9 @@ def call_tool(name: str, args: dict[str, Any]) -> tuple[dict[str, Any], dict[str
     return result, {"name": name, "args": args, "ok": ok}
 
 
-def _with_call(state: dict[str, Any], call: dict[str, Any], key: str, result: Any) -> dict[str, Any]:
+def _with_call(
+    state: dict[str, Any], call: dict[str, Any], key: str, result: Any
+) -> dict[str, Any]:
     return {
         "tool_calls": list(state.get("tool_calls", [])) + [call],
         "tool_results": {**state.get("tool_results", {}), key: result},

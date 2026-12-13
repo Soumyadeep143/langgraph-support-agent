@@ -93,40 +93,62 @@ def refund_eligibility(
     status = order.get("status", "")
     if status in {"cancelled"}:
         return _result(
-            order_id, False, 0.0, "already_cancelled",
+            order_id,
+            False,
+            0.0,
+            "already_cancelled",
             "This order was already cancelled, so there is nothing left to refund.",
-            POLICY_REFS["cancel"], order_status=status,
+            POLICY_REFS["cancel"],
+            order_status=status,
         )
     if order.get("refunds"):
         return _result(
-            order_id, False, 0.0, "already_refunded",
+            order_id,
+            False,
+            0.0,
+            "already_refunded",
             "A refund has already been issued on this order; a second one needs a human review.",
-            POLICY_REFS["refund"], order_status=status,
+            POLICY_REFS["refund"],
+            order_status=status,
         )
 
     # ---------------------------------------------------------------- cancel
     if kind == "cancel":
         if status not in {"processing", "pending"}:
             return _result(
-                order_id, False, 0.0, "already_shipped",
+                order_id,
+                False,
+                0.0,
+                "already_shipped",
                 f"This order is {status}, so it can no longer be cancelled. It can be "
                 "returned under the 30-day returns policy after delivery.",
-                POLICY_REFS["cancel"], order_status=status,
+                POLICY_REFS["cancel"],
+                order_status=status,
             )
         elapsed = hours_since(order.get("placed_at"))
         window = float(policy.get("cancellation_window_hours", 12))
         if elapsed is not None and elapsed > window:
             return _result(
-                order_id, False, 0.0, "cancellation_window_closed",
+                order_id,
+                False,
+                0.0,
+                "cancellation_window_closed",
                 f"The free cancellation window is {window:g} hours from ordering and this "
                 f"order is {elapsed:g} hours old, so it can no longer be cancelled for free.",
-                POLICY_REFS["cancel"], order_status=status, hours_since_order=elapsed,
+                POLICY_REFS["cancel"],
+                order_status=status,
+                hours_since_order=elapsed,
             )
         return _result(
-            order_id, True, total, "cancellation_within_window",
+            order_id,
+            True,
+            total,
+            "cancellation_within_window",
             f"Order placed {elapsed:g} hours ago, inside the {window:g}-hour free "
             "cancellation window, and it has not shipped.",
-            POLICY_REFS["cancel"], order_status=status, hours_since_order=elapsed,
+            POLICY_REFS["cancel"],
+            order_status=status,
+            hours_since_order=elapsed,
         )
 
     # ---------------------------------------------------------------- credit
@@ -135,23 +157,37 @@ def refund_eligibility(
         window = float(policy.get("refund_window_days", 30))
         if delivered_days is None:
             return _result(
-                order_id, False, 0.0, "not_delivered",
+                order_id,
+                False,
+                0.0,
+                "not_delivered",
                 "The order has not been delivered yet, so a billing adjustment cannot be "
                 "settled against it.",
-                POLICY_REFS["credit"], order_status=status,
+                POLICY_REFS["credit"],
+                order_status=status,
             )
         if delivered_days > window:
             return _result(
-                order_id, False, 0.0, "outside_dispute_window",
+                order_id,
+                False,
+                0.0,
+                "outside_dispute_window",
                 f"The charge is {delivered_days:g} days old, past the {window:g}-day window "
                 "for automatic adjustments. A billing specialist has to review the ledger.",
-                POLICY_REFS["credit"], order_status=status, days_since_delivery=delivered_days,
+                POLICY_REFS["credit"],
+                order_status=status,
+                days_since_delivery=delivered_days,
             )
         return _result(
-            order_id, True, total, "duplicate_charge_credit",
+            order_id,
+            True,
+            total,
+            "duplicate_charge_credit",
             f"The ledger shows a second settled charge of {total:.2f} USD on this order. "
             "The duplicate can be credited back to the original payment method.",
-            POLICY_REFS["credit"], order_status=status, days_since_delivery=delivered_days,
+            POLICY_REFS["credit"],
+            order_status=status,
+            days_since_delivery=delivered_days,
         )
 
     # ---------------------------------------------------------------- refund
@@ -160,27 +196,41 @@ def refund_eligibility(
     if categories & non_refundable and not defective:
         blocked = ", ".join(sorted(categories & non_refundable))
         return _result(
-            order_id, False, 0.0, "category_non_refundable",
+            order_id,
+            False,
+            0.0,
+            "category_non_refundable",
             f"This order contains a {blocked.replace('_', ' ')} item, which is not "
             "refundable under the returns policy.",
-            POLICY_REFS["refund"], order_status=status, categories=sorted(categories),
+            POLICY_REFS["refund"],
+            order_status=status,
+            categories=sorted(categories),
         )
 
     delivered_days = days_since(order.get("delivered_at"))
     if delivered_days is None:
         return _result(
-            order_id, False, 0.0, "not_delivered",
+            order_id,
+            False,
+            0.0,
+            "not_delivered",
             "This order has not been delivered yet. A refund can only be issued after "
             "delivery; if it has not shipped it can be cancelled instead.",
-            POLICY_REFS["cancel"], order_status=status,
+            POLICY_REFS["cancel"],
+            order_status=status,
         )
 
     if defective:
         return _result(
-            order_id, True, total, "defective_item",
+            order_id,
+            True,
+            total,
+            "defective_item",
             "Damaged or defective items are refundable in full regardless of the return "
             f"window, so the full {total:.2f} USD can be refunded.",
-            POLICY_REFS["defective"], order_status=status, days_since_delivery=delivered_days,
+            POLICY_REFS["defective"],
+            order_status=status,
+            days_since_delivery=delivered_days,
         )
 
     window = float(policy.get("refund_window_days", 30))
@@ -190,25 +240,40 @@ def refund_eligibility(
     if delivered_days <= opened_window and opened:
         fee = round(total * fee_pct / 100.0, 2)
         return _result(
-            order_id, True, total - fee, "opened_item_within_window",
+            order_id,
+            True,
+            total - fee,
+            "opened_item_within_window",
             f"Delivered {delivered_days:g} days ago, inside the {opened_window:g}-day window "
             f"for opened items. A {fee_pct:g}% restocking fee of {fee:.2f} USD applies, so "
             f"{total - fee:.2f} USD is refundable.",
-            POLICY_REFS["refund"], order_status=status, days_since_delivery=delivered_days,
+            POLICY_REFS["refund"],
+            order_status=status,
+            days_since_delivery=delivered_days,
             restocking_fee=fee,
         )
 
     if delivered_days <= window:
         return _result(
-            order_id, True, total, "within_refund_window",
+            order_id,
+            True,
+            total,
+            "within_refund_window",
             f"Delivered {delivered_days:g} days ago, inside the {window:g}-day refund window, "
             f"so the full {total:.2f} USD is refundable.",
-            POLICY_REFS["refund"], order_status=status, days_since_delivery=delivered_days,
+            POLICY_REFS["refund"],
+            order_status=status,
+            days_since_delivery=delivered_days,
         )
 
     return _result(
-        order_id, False, 0.0, "outside_refund_window",
+        order_id,
+        False,
+        0.0,
+        "outside_refund_window",
         f"Delivered {delivered_days:g} days ago, past the {window:g}-day refund window, "
         "so this order is no longer refundable under the standard policy.",
-        POLICY_REFS["refund"], order_status=status, days_since_delivery=delivered_days,
+        POLICY_REFS["refund"],
+        order_status=status,
+        days_since_delivery=delivered_days,
     )

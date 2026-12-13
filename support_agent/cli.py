@@ -1,11 +1,11 @@
 """Command line interface.
 
-    python -m support_agent.cli ticket --message "I was charged twice for ORD-1001"
-    python -m support_agent.cli approve --thread <id> --decision approved --approver ops-lead
-    python -m support_agent.cli chat --thread local
-    python -m support_agent.cli history --thread <id>
-    python -m support_agent.cli tools
-    python -m support_agent.cli serve --port 8000
+python -m support_agent.cli ticket --message "I was charged twice for ORD-1001"
+python -m support_agent.cli approve --thread <id> --decision approved --approver ops-lead
+python -m support_agent.cli chat --thread local
+python -m support_agent.cli history --thread <id>
+python -m support_agent.cli tools
+python -m support_agent.cli serve --port 8000
 """
 
 from __future__ import annotations
@@ -41,7 +41,9 @@ def _print_result(result: Any, as_json: bool) -> None:
     if result.action_result:
         print(f"  action      : {result.action_result.get('message', result.action_result)}")
     if result.escalation:
-        print(f"  escalation  : {result.escalation.get('escalation_id')} -> {result.escalation.get('queue')}")
+        print(
+            f"  escalation  : {result.escalation.get('escalation_id')} -> {result.escalation.get('queue')}"
+        )
     print("\nagent>")
     for paragraph in result.response.split("\n\n"):
         print(f"  {paragraph}")
@@ -99,7 +101,9 @@ def cmd_tools(_: argparse.Namespace) -> int:
 
 def cmd_chat(args: argparse.Namespace) -> int:
     agent = get_agent()
-    print(f"Support triage agent v{__version__} - thread '{args.thread}'. Ctrl-D or 'quit' to exit.")
+    print(
+        f"Support triage agent v{__version__} - thread '{args.thread}'. Ctrl-D or 'quit' to exit."
+    )
     print(json.dumps(settings_summary(), indent=2))
     while True:
         try:

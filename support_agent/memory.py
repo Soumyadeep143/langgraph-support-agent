@@ -16,6 +16,7 @@ in-process saver.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import sqlite3
@@ -42,6 +43,19 @@ def build_checkpointer(kind: str | None = None):
     except Exception as exc:  # noqa: BLE001 - memory saver keeps the demo running
         print(f"[support-agent] sqlite checkpointer unavailable ({exc}); using in-memory saver.")
         return InMemorySaver()
+
+
+def close_checkpointer(checkpointer) -> None:
+    """Close the underlying SQLite connection on shutdown, if there is one.
+
+    In-process savers have nothing to close; closing the SQLite connection is what
+    lets the container exit cleanly instead of waiting on a lock.
+    """
+    connection = getattr(checkpointer, "conn", None)
+    if connection is None:
+        return
+    with contextlib.suppress(Exception):  # shutdown must never raise
+        connection.close()
 
 
 class CustomerMemory:

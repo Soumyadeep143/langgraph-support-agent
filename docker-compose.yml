@@ -1,0 +1,24 @@
+# Local run: docker compose up --build
+# Pass a provider key through the shell or a local .env; with none set the agent
+# runs in deterministic stub mode, which is enough to try the whole flow.
+services:
+  api:
+    build: .
+    image: langgraph-support-agent:local
+    ports:
+      - "8000:8000"
+    environment:
+      SUPPORT_AGENT_PROVIDER: ${SUPPORT_AGENT_PROVIDER:-auto}
+      SUPPORT_AGENT_STATE_DIR: /app/var
+      SUPPORT_AGENT_CHECKPOINTER: sqlite
+      SUPPORT_AGENT_LOG_LEVEL: ${SUPPORT_AGENT_LOG_LEVEL:-INFO}
+      GROQ_API_KEY: ${GROQ_API_KEY:-}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+    volumes:
+      - agent-state:/app/var
+    stop_grace_period: 30s
+    restart: unless-stopped
+
+volumes:
+  agent-state:

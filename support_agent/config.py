@@ -88,10 +88,11 @@ def llm_settings() -> LLMSettings:
     """
     forced = (os.environ.get("SUPPORT_AGENT_PROVIDER") or "auto").strip().lower()
     timeout = float(os.environ.get("SUPPORT_AGENT_LLM_TIMEOUT") or 20.0)
-    stub = LLMSettings("stub", STUB_MODEL, None, None, timeout)
 
     if forced in {"stub", "none", "off", "deterministic"}:
-        return LLMSettings("stub", STUB_MODEL, None, None, timeout, reason="forced by SUPPORT_AGENT_PROVIDER")
+        return LLMSettings(
+            "stub", STUB_MODEL, None, None, timeout, reason="forced by SUPPORT_AGENT_PROVIDER"
+        )
 
     if forced == "auto":
         for candidate in ("groq", "gemini", "openai"):
@@ -99,24 +100,29 @@ def llm_settings() -> LLMSettings:
                 forced = candidate
                 break
         else:
-            return LLMSettings("stub", STUB_MODEL, None, None, timeout, reason="no provider key set")
+            return LLMSettings(
+                "stub", STUB_MODEL, None, None, timeout, reason="no provider key set"
+            )
 
     if forced not in DEFAULT_MODELS:
         return LLMSettings(
             "stub", STUB_MODEL, None, None, timeout, reason=f"unknown provider {forced!r}"
         )
 
-    api_key = next((os.environ.get(name) for name in _KEY_ENV[forced] if os.environ.get(name)), None)
+    api_key = next(
+        (os.environ.get(name) for name in _KEY_ENV[forced] if os.environ.get(name)), None
+    )
     if not api_key:
-        return LLMSettings("stub", STUB_MODEL, None, None, timeout, reason=f"{forced} selected but no API key")
+        return LLMSettings(
+            "stub", STUB_MODEL, None, None, timeout, reason=f"{forced} selected but no API key"
+        )
 
     model = os.environ.get("SUPPORT_AGENT_MODEL") or DEFAULT_MODELS[forced]
     base_url = os.environ.get("OPENAI_BASE_URL") or None
     if forced == "openai" and not base_url:
         base_url = "https://api.openai.com/v1"
     gemini_base = (
-        os.environ.get("GEMINI_BASE_URL")
-        or "https://generativelanguage.googleapis.com/v1beta"
+        os.environ.get("GEMINI_BASE_URL") or "https://generativelanguage.googleapis.com/v1beta"
     )
     return LLMSettings(forced, model, api_key, base_url, timeout, gemini_base_url=gemini_base)
 

@@ -27,7 +27,9 @@ def _tokens(text: str) -> list[str]:
     return [w for w in words if len(w) > 1 and w not in STOPWORDS]
 
 
-def score_articles(query: str, articles: list[dict[str, Any]], top_k: int = 3) -> list[dict[str, Any]]:
+def score_articles(
+    query: str, articles: list[dict[str, Any]], top_k: int = 3
+) -> list[dict[str, Any]]:
     query_tokens = _tokens(query)
     if not query_tokens:
         return []
@@ -46,7 +48,9 @@ def score_articles(query: str, articles: list[dict[str, Any]], top_k: int = 3) -
     total = len(documents) or 1
     idf: dict[str, float] = {}
     for token in set(query_tokens):
-        df = sum(1 for doc in documents if token in doc["title_tokens"] or token in doc["body_tokens"])
+        df = sum(
+            1 for doc in documents if token in doc["title_tokens"] or token in doc["body_tokens"]
+        )
         idf[token] = math.log((1 + total) / (1 + df)) + 1.0
 
     denominator = sum(idf[t] * TITLE_WEIGHT for t in query_tokens) or 1.0

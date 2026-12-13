@@ -62,7 +62,9 @@ class SupportStore:
         order = self._orders.get(f"ORD-{match.group(1)}")
         return dict(order) if order else None
 
-    def find_customer(self, email: str | None = None, customer_id: str | None = None) -> dict[str, Any] | None:
+    def find_customer(
+        self, email: str | None = None, customer_id: str | None = None
+    ) -> dict[str, Any] | None:
         for customer in self._customers:
             if customer_id and customer["customer_id"].lower() == str(customer_id).strip().lower():
                 return dict(customer)

@@ -49,7 +49,6 @@ def create_escalation(
         priority=priority_name,
     )
     record["handoff"] = (
-        f"Escalated to {queue_name} as {record['escalation_id']} "
-        f"(SLA {record['sla_hours']}h)."
+        f"Escalated to {queue_name} as {record['escalation_id']} (SLA {record['sla_hours']}h)."
     )
     return record

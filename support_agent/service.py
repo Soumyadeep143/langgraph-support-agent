@@ -8,6 +8,7 @@ returns a flat ``TurnResult`` instead of raw graph state.
 from __future__ import annotations
 
 import re
+import time
 import uuid
 from dataclasses import asdict, dataclass, field
 from typing import Any
@@ -16,9 +17,12 @@ from langchain_core.messages import AIMessage, HumanMessage
 from langgraph.types import Command
 
 from .graph import build_graph
+from .logging import ensure_request_id, get_logger
 from .memory import build_checkpointer
 
 CITATION_RE = re.compile(r"\bKB-[A-Z]+-\d+\b")
+
+log = get_logger()
 
 
 class NoPendingApproval(RuntimeError):
@@ -100,6 +104,21 @@ class SupportAgent:
             trace=list(values.get("trace", [])),
         )
 
+    @staticmethod
+    def _log_turn(event: str, result: TurnResult, started: float) -> None:
+        log.info(
+            event,
+            extra={
+                "event": event,
+                "thread_id": result.thread_id,
+                "turn": result.turn,
+                "intent": result.intent,
+                "status": result.status,
+                "tools": ",".join(result.tools_called),
+                "duration_ms": round((time.perf_counter() - started) * 1000, 1),
+            },
+        )
+
     # --------------------------------------------------------------------- turns
     def handle_message(
         self, thread_id: str, message: str, customer_email: str | None = None
@@ -107,8 +126,19 @@ class SupportAgent:
         """Run one customer message through the graph."""
         if not thread_id:
             thread_id = self.new_thread_id()
+        ensure_request_id()
+        started = time.perf_counter()
         previous = self._snapshot(thread_id)
         turn = int(previous.get("turn") or 0) + 1
+        log.info(
+            "turn.start",
+            extra={
+                "event": "turn.start",
+                "thread_id": thread_id,
+                "turn": turn,
+                "ticket_chars": len(message or ""),
+            },
+        )
         inputs = {
             "thread_id": thread_id,
             "turn": turn,
@@ -116,8 +146,22 @@ class SupportAgent:
             "messages": [HumanMessage(content=message)],
             "customer_email": customer_email or previous.get("customer_email"),
         }
-        values = self.graph.invoke(inputs, self._config(thread_id))
-        return self._to_result(dict(values), thread_id)
+        try:
+            values = self.graph.invoke(inputs, self._config(thread_id))
+        except Exception:
+            log.exception(
+                "turn.failed",
+                extra={
+                    "event": "turn.failed",
+                    "thread_id": thread_id,
+                    "turn": turn,
+                    "duration_ms": round((time.perf_counter() - started) * 1000, 1),
+                },
+            )
+            raise
+        result = self._to_result(dict(values), thread_id)
+        self._log_turn("turn.complete", result, started)
+        return result
 
     def resume(
         self,
@@ -128,14 +172,25 @@ class SupportAgent:
     ) -> TurnResult:
         """Send a human decision to a thread parked at the approval gate."""
         if self.pending(thread_id) is None:
-            raise NoPendingApproval(
-                f"thread {thread_id!r} has no action waiting for approval"
-            )
+            raise NoPendingApproval(f"thread {thread_id!r} has no action waiting for approval")
+        ensure_request_id()
+        started = time.perf_counter()
+        log.info(
+            "turn.resume",
+            extra={
+                "event": "turn.resume",
+                "thread_id": thread_id,
+                "decision": decision,
+                "approver": approver or "unspecified",
+            },
+        )
         values = self.graph.invoke(
             Command(resume={"decision": decision, "approver": approver, "note": note}),
             self._config(thread_id),
         )
-        return self._to_result(dict(values), thread_id)
+        result = self._to_result(dict(values), thread_id)
+        self._log_turn("turn.resolved", result, started)
+        return result
 
     def pending(self, thread_id: str) -> dict[str, Any] | None:
         snapshot = self.graph.get_state(self._config(thread_id))
@@ -166,7 +221,8 @@ class SupportAgent:
             "thread_id": thread_id,
             "found": True,
             "turn": values.get("turn"),
-            "status": values.get("status") or ("awaiting_approval" if self.pending(thread_id) else ""),
+            "status": values.get("status")
+            or ("awaiting_approval" if self.pending(thread_id) else ""),
             "intent": values.get("intent"),
             "order_id": values.get("order_id"),
             "customer_id": values.get("customer_id"),
