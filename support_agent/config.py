@@ -152,6 +152,16 @@ def llm_settings() -> LLMSettings:
     return LLMSettings(forced, model, api_key, base_url, timeout, gemini_base_url=gemini_base)
 
 
+def build_commit() -> str | None:
+    """The commit this process was built from, when the host tells us.
+
+    Render sets RENDER_GIT_COMMIT on every deploy, so a report can name the
+    exact code a live response came from instead of inferring it.
+    """
+    value = (os.environ.get("SUPPORT_AGENT_COMMIT") or os.environ.get("RENDER_GIT_COMMIT") or "").strip()
+    return value[:12] or None
+
+
 def settings_summary() -> dict[str, Any]:
     settings = llm_settings()
     return {
@@ -162,4 +172,5 @@ def settings_summary() -> dict[str, Any]:
         "data_dir": str(data_dir()),
         "state_dir": str(state_dir()),
         "demo_token_required": bool(demo_token()),
+        "commit": build_commit(),
     }
