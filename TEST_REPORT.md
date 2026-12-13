@@ -2,11 +2,11 @@
 
 All numbers below are from runs on 2026-12-13 in this repository.
 
-## Backend: 122 passed, 92.79% coverage
+## Backend: 135 passed, 92.05% coverage
 
 ```
 $ python -m pytest tests
-122 passed in 4.97s
+135 passed in 5.10s
 TOTAL   1360   98   93%
 Required test coverage of 90% reached. Total coverage: 92.79%
 ```
@@ -67,6 +67,13 @@ project rather than twice.
 | the primary controls have accessible names and one main landmark | no unnamed buttons, one `<main>`, a visible nav |
 
 Run in both a 1440x900 desktop and a Pixel 7 profile.
+
+## Suites added for the P0 items
+
+| File | What it proves |
+| --- | --- |
+| `tests/test_approval_safety.py` | the demo token gates both write routes (401 without, 200 with), read routes stay open, a second decision gets a structured 409, an idempotency key replays the first answer, and two decisions released through a `threading.Barrier` end with exactly one winner |
+| `tests/test_durability.py` | Postgres is chosen when a database URL is configured, an explicit mode still wins, a broken database falls back instead of failing to boot, and `/health` reports where state lives |
 
 ## Lighthouse, measured on production after the accessibility fixes
 

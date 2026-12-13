@@ -16,11 +16,11 @@ target - MISSING absent - BLOCKED needs credentials or a decision - N/A not need
 | Styling | Hand-written CSS in `frontend/src/design/` (tokens, base, components, layout, views). No CSS framework, no utility purge step. | PASS |
 | Backend framework | FastAPI in `support_agent/api.py`, uvicorn in Docker on Render. | PASS |
 | Graph | LangGraph `StateGraph` with 10 nodes and 6 conditional sources (`support_agent/graph.py`), served to the console from `GET /graph`. | PASS |
-| Persistence | `SqliteSaver` checkpointer under `SUPPORT_AGENT_STATE_DIR`; conversation memory per `thread_id`. | PASS with caveat (see limits) |
+| Persistence | `PostgresSaver` (Supabase, schema `langgraph_support`) when `SUPPORT_AGENT_DATABASE_URL` is set, SQLite otherwise. Survives a restart and a redeploy; `/health` reports `durable` and why. | PASS |
 | Data files | `data/orders.json`, `data/customers.json`, `data/kb.json`, `data/refund_policy.json`, read-only fixtures. | PASS |
 | External integrations | One optional LLM provider (Groq/Gemini/OpenAI) selected by env key. This deployment has none, so triage is the deterministic stub and says so on every page that shows a classification. | PASS (stub, disclosed) |
-| Authentication | None on the API or the console. | MISSING |
-| Rate limiting | None. | MISSING |
+| Write access | `X-Demo-Token` required on `POST /tickets` and the approval route, served by `GET /config` and printed on the System page. A demo gate against drive-by and cross-site writes, not authentication. Read routes open. | PASS within that scope |
+| Rate limiting | None. | MISSING (P1) |
 | Background jobs | None required: a turn is synchronous. | N/A |
 | Env vars | `SUPPORT_AGENT_STATE_DIR`, `SUPPORT_AGENT_PROVIDER`, provider keys, `VITE_API_BASE_URL`; documented in `.env.example`. | PASS |
 | Deployment config | Vercel (`frontend/vercel.json`, framework vite, `/api/*` rewrite to Render) and Render (`Dockerfile`, `render.yaml`-free, auto-deploy on push). | PASS |
@@ -79,8 +79,13 @@ decision received a 200 instead of a 409, and nothing serialises two resumes on
 the same thread. The existing 409 path only fires when the thread is already
 unparked at the time of the check.
 
-Status: FAIL. Fix is a per-thread lock (or an idempotency key on the approval
-call) before this is used by more than one operator.
+Status: FIXED. `service.py` holds one lock per thread id, so the second of two
+simultaneous decisions finds nothing pending and gets a 409 with
+`{code: no_pending_approval, thread_id, hint}`. The approval route also accepts
+an `Idempotency-Key` (body field or header): repeating a decision replays the
+first answer instead of resuming the graph, so a retry cannot refund twice.
+Proved by `tests/test_approval_safety.py`, which releases both decisions through
+a `threading.Barrier` and asserts exactly one wins.
 
 ## Remaining limits
 

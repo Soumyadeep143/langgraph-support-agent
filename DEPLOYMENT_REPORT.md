@@ -26,7 +26,11 @@ pass.
 
 | Variable | Where | Purpose |
 | --- | --- | --- |
-| `SUPPORT_AGENT_STATE_DIR` | Render | directory holding the SQLite checkpointer |
+| `SUPPORT_AGENT_STATE_DIR` | Render | directory for customer memory and the SQLite fallback |
+| `SUPPORT_AGENT_DATABASE_URL` | Render | Postgres connection string for durable checkpoints |
+| `SUPPORT_AGENT_PG_SCHEMA` | Render | schema for the checkpoint tables (`langgraph_support`) |
+| `SUPPORT_AGENT_CHECKPOINTER` | Render | `postgres`, or `sqlite`/`memory` to force a mode |
+| `SUPPORT_AGENT_DEMO_TOKEN` | Render (optional) | the token required on write routes; defaults to `demo-approve` |
 | `SUPPORT_AGENT_PROVIDER` | Render | `stub`, or a provider name to use a model |
 | `GROQ_API_KEY` / `GEMINI_API_KEY` / `OPENAI_API_KEY` | Render (unset) | switch triage onto a model |
 | `VITE_API_BASE_URL` | Vercel (unset) | overrides the default `/api` base |
@@ -43,11 +47,37 @@ under `/assets/*` are cached for a year as immutable.
 The previous frontend build stays available as a Vercel deployment until it is
 promoted over.
 
+## Durability, proven on the deployed service
+
+Checkpoints now live in Postgres (the Supabase project the account already runs,
+in its own `langgraph_support` schema), not on the container disk.
+
+```
+GET /health  ->  "checkpointer": "PostgresSaver", "durable": true
+POST /tickets {thread_id: t-durable-1797167634}  ->  awaiting_approval
+POST /v1/services/<id>/restart                    ->  200
+GET  /tickets/t-durable-1797167634 after restart  ->  found: true,
+     status: awaiting_approval, pending ORD-1007, 2 messages
+GET  /tickets after restart                       ->  the thread is in the queue
+```
+
+Also proved out of process, which is the same thing a redeploy does: one process
+with a fresh state directory wrote the thread, a second process with a different
+state directory read it back with the pending action and history intact.
+
+`/health` reports `checkpointer_error` when Postgres is configured but cannot be
+reached, so a silent fallback is visible rather than guessed at.
+
 ## Known deployment limits
 
 - The Render service is on a free instance: it sleeps when idle, so the first
   request after a quiet period takes several seconds and the console shows a
   timeout error with a retry rather than a spinner forever.
-- State is a SQLite file on the instance disk. A deploy that replaces the disk
-  starts from an empty queue; threads created before the redeploy are gone.
-- One instance, so no horizontal scaling and no per-thread locking.
+- Checkpoint durability depends on the Postgres instance staying up; if the
+  database is unreachable at boot the service falls back to SQLite on the
+  container disk and `/health` says so.
+- One instance, so no horizontal scaling. Per-thread serialisation is an
+  in-process lock, which is correct for one instance and would need a Postgres
+  advisory lock the moment a second one runs.
+- The customer-memory JSON and the audit log (when added) still live on the
+  container disk.
