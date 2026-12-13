@@ -130,7 +130,7 @@ export default function Workspace({ health, activeThread, setActiveThread, notif
     <div className="stack" style={{ gap: 16 }}>
       {health && !health.llm_enabled ? (
         <Banner tone="warn" icon="alert">
-          <strong>Deterministic stub mode.</strong> No provider key is configured ({health.reason || 'no key set'}), so
+          <strong>Deterministic stub mode.</strong> The API reports {health.reason || 'no provider key set'}, so
           triage runs on the rule-based path in <span className="mono">triage.py</span>. Intent, urgency and confidence
           below are real outputs of that path, not a language model's. The graph, tools, memory and approval gate are
           the same ones a model-backed run uses.
