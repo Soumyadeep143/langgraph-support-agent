@@ -15,13 +15,13 @@ import {
   CardHeader,
   CopyButton,
   EmptyState,
-  ErrorState,
   KeyValue,
   SkeletonRows,
   StatusBadge,
 } from '../components/ui.jsx'
 import { label, money, percent, relativeTime, shortDateTime } from '../lib/format.js'
-import { useSlow } from '../lib/hooks.js'
+import { useElapsed, useSlow } from '../lib/hooks.js'
+import { ApiUnreachable, ApiWaking } from '../components/ApiState.jsx'
 
 export default function TicketView({ threadId, spec, onBack, notify, onChanged }) {
   const [summary, setSummary] = useState(null)
@@ -37,6 +37,8 @@ export default function TicketView({ threadId, spec, onBack, notify, onChanged }
   const [audit, setAudit] = useState(null)
   const [escalating, setEscalating] = useState(false)
   const waking = useSlow(deciding || sending)
+  const loadSlow = useSlow(loading && !summary)
+  const loadWaited = useElapsed(loading && !summary)
   // one key per decision, reused if the operator retries after an error, so a
   // retry cannot decide the same ticket twice
   const decisionKey = useRef(null)
@@ -181,11 +183,11 @@ export default function TicketView({ threadId, spec, onBack, notify, onChanged }
   }
 
   if (error) {
+    // 404s are handled above with their own panel; anything left here is the
+    // service failing to answer, which is a different sentence.
     return (
       <div className="page">
-        <Card>
-          <ErrorState title="This thread did not load" message={error.message} code={error.code} onRetry={load} />
-        </Card>
+        <ApiUnreachable what="the ticket service" error={error} onRetry={load} />
       </div>
     )
   }
@@ -249,15 +251,19 @@ export default function TicketView({ threadId, spec, onBack, notify, onChanged }
       </header>
 
       {loading && !summary ? (
-        /* One placeholder card while the first fetch is in flight. It is removed
-           in the same commit that inserts the real body, so nothing that was
-           already on screen moves: the waiting panel used to shove the whole
-           page down when it arrived (CLS 0.41 measured). */
-        <Card>
-          <div className="card-body" aria-busy="true">
-            <SkeletonRows rows={7} height={26} />
-          </div>
-        </Card>
+        loadSlow ? (
+          <ApiWaking what="the ticket service" elapsedSeconds={loadWaited} onRetry={load} />
+        ) : (
+          /* One placeholder card while the first fetch is in flight. It is
+             removed in the same commit that inserts the real body, so nothing
+             already on screen moves: the waiting panel used to shove the whole
+             page down when it arrived (CLS 0.41 measured). */
+          <Card>
+            <div className="card-body" aria-busy="true">
+              <SkeletonRows rows={7} height={26} />
+            </div>
+          </Card>
+        )
       ) : (
         <>
       {waking ? <ColdStartNotice what="The API" /> : null}

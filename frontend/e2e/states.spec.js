@@ -70,3 +70,18 @@ test('the queue page draws the same three states', async ({ page }) => {
   await page.getByRole('button', { name: /try again/i }).click()
   await expect(page.getByRole('heading', { name: /no tickets on this deployment/i })).toBeVisible({ timeout: 20000 })
 })
+
+test('a ticket page says it cannot reach the service, and says so differently for a missing thread', async ({ page }) => {
+  await page.route('**/api/**', (route) => route.abort('failed'))
+  await page.goto('/#/tickets/t-does-not-exist')
+  await expect(page.getByRole('heading', { name: /can't reach/i })).toBeVisible()
+
+  // A real 404 is a different sentence: the service answered, the thread is gone.
+  await page.unroute('**/api/**')
+  await page.route('**/api/tickets/t-does-not-exist', (route) =>
+    route.fulfill({ status: 404, contentType: 'application/json', body: JSON.stringify({ detail: 'thread not found' }) }),
+  )
+  await page.getByRole('button', { name: /try again/i }).click()
+  await expect(page.getByText(/not in the checkpointer/i)).toBeVisible({ timeout: 20000 })
+  await expect(page.getByRole('heading', { name: /can't reach/i })).toHaveCount(0)
+})
