@@ -14,12 +14,20 @@ async function demoHeaders(request) {
 }
 
 async function seedTicket(request, message, threadId) {
-  const response = await request.post('/api/tickets', {
-    data: { message, thread_id: threadId },
-    headers: await demoHeaders(request),
-  })
-  expect(response.ok(), await response.text()).toBeTruthy()
-  return response.json()
+  const headers = await demoHeaders(request)
+  // The Render service is on a free instance and sleeps when idle, so the
+  // first call after a quiet spell can come back 502/503 through the proxy
+  // while it wakes. That is a real condition to wait out, not a pass.
+  for (let attempt = 1; attempt <= 3; attempt += 1) {
+    const response = await request.post('/api/tickets', { data: { message, thread_id: threadId }, headers })
+    if ([502, 503, 504].includes(response.status()) && attempt < 3) {
+      await new Promise((resolve) => setTimeout(resolve, 5000))
+      continue
+    }
+    expect(response.ok(), await response.text()).toBeTruthy()
+    return response.json()
+  }
+  throw new Error('the API never woke up')
 }
 
 // Refunds are one-per-order and the production API keeps its state, so the
