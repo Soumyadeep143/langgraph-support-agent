@@ -209,31 +209,64 @@ export default function System({ health, refreshHealth }) {
       </Card>
 
       <Card>
-        <CardHeader title="Known limits" subtitle="Stated here rather than discovered later" icon="alert" />
-        <div className="card-body stack" style={{ gap: 12 }}>
-          <p className="tiny muted" style={{ margin: 0 }}>
-            <strong>Triage is not a model on this deployment.</strong> It is a rule engine with a fixed vocabulary of
-            intents. It is deterministic and inspectable, and it is not a language model; the page says so wherever a
-            classification is shown.
-          </p>
-          <p className="tiny muted" style={{ margin: 0 }}>
-            <strong>There is no authentication and no rate limiting.</strong> Writes need the demo token above, which is
-            public by design, so the gate stops drive-by and cross-site requests rather than a determined visitor. A real
-            support queue needs accounts, roles and per-operator audit.
-          </p>
-          <p className="tiny muted" style={{ margin: 0 }}>
-            <strong>State is a SQLite file on the service's disk.</strong> Threads survive restarts; a deploy that
-            replaces the disk would start from an empty queue. There is one instance, so two people deciding the same
-            ticket race on the same thread rather than on separate workers.
-          </p>
-          <p className="tiny muted" style={{ margin: 0 }}>
-            <strong>No CORS headers are sent.</strong> The console reaches the API through the same-origin{' '}
-            <span className="mono">/api</span> rewrite, which is why the browser never makes a cross-origin request.
-          </p>
-          <p className="tiny muted" style={{ margin: 0 }}>
-            <strong>Turns are synchronous.</strong> A request returns when the graph finishes, so the browser waits for
-            the whole turn instead of streaming nodes as they run. The trace is read after the fact.
-          </p>
+        <CardHeader
+          title="What this doesn't do yet"
+          subtitle="Stated here, in the place you would look, rather than discovered later"
+          icon="alert"
+        />
+        <div className="card-body stack" style={{ gap: 14 }}>
+          <div className="limit-row">
+            <strong>The decision record lives on the container's disk, not in the database.</strong>
+            <p>
+              Every approval, refusal and hand-off is appended to a file beside the service, and so is the list of
+              escalations. Threads survive a redeploy because they are in Postgres; those two do not. On 13 December an
+              escalation row was written and then cleared by the next deploy. If you are reading this after a deploy, the
+              decision log for anything decided before it is empty, and that is why.
+            </p>
+          </div>
+          <div className="limit-row">
+            <strong>Two people deciding the same ticket at the same moment are serialised by a lock inside one process.</strong>
+            <p>
+              That is correct for the single instance this runs on: the losing decision gets a 409 instead of a second
+              refund. It is not correct across instances. A second worker would hold its own lock for the same thread and
+              the guarantee would quietly stop holding, which is why the service runs one worker and says so here.
+            </p>
+          </div>
+          <div className="limit-row">
+            <strong>There is no rate limiting.</strong>
+            <p>
+              Nothing stops a script from sending thousands of tickets or hammering the approval route. On a free instance
+              that also means one visitor can keep the service awake. Rate limiting belongs at the edge and is not built.
+            </p>
+          </div>
+          <div className="limit-row">
+            <strong>There are no accounts, roles or per-operator identity.</strong>
+            <p>
+              Writes need the demo token printed above, and it is public on purpose: this is a gate against drive-by and
+              cross-site requests, not authentication. Anyone with the link can approve or reject, and the audit row records
+              whatever name they type. Real role separation sits behind accounts, which do not exist yet.
+            </p>
+          </div>
+          <div className="limit-row">
+            <strong>Triage is a rule engine on this deployment, not a model.</strong>
+            <p>
+              It is deterministic, inspectable and honest about it: every page that shows a classification says where it
+              came from. A model-backed run produces the same shape of answer and the graph does not branch on which one ran.
+            </p>
+          </div>
+          <div className="limit-row">
+            <strong>Checkpoints share a database with another project.</strong>
+            <p>
+              The schema is separate, the server is not. A connection burst or an outage on that project is felt here too.
+            </p>
+          </div>
+          <div className="limit-row">
+            <strong>A turn is synchronous.</strong>
+            <p>
+              The request returns when the graph finishes, so the browser waits for the whole turn rather than watching
+              nodes light up as they run. The trace is read after the fact.
+            </p>
+          </div>
         </div>
       </Card>
     </div>

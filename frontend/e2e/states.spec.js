@@ -85,3 +85,19 @@ test('a ticket page says it cannot reach the service, and says so differently fo
   await expect(page.getByText(/not in the checkpointer/i)).toBeVisible({ timeout: 20000 })
   await expect(page.getByRole('heading', { name: /can't reach/i })).toHaveCount(0)
 })
+
+test('the system page states the four gaps in plain language', async ({ page }) => {
+  await page.goto('/#/system')
+  await expect(page.getByRole('heading', { name: /what this doesn't do yet/i })).toBeVisible()
+  for (const phrase of [
+    /decision record lives on the container's disk/i,
+    /serialised by a lock inside one process/i,
+    /no rate limiting/i,
+    /no accounts, roles or per-operator identity/i,
+  ]) {
+    await expect(page.getByText(phrase)).toBeVisible()
+  }
+  // The stale claim this replaced: checkpoints are in Postgres and survive a
+  // redeploy, so the page must not say state is a SQLite file on the disk.
+  await expect(page.getByText(/State is a SQLite file/i)).toHaveCount(0)
+})

@@ -808,3 +808,27 @@
     display: flex;
   }
 }
+
+/* Honest limits: a heading that reads as a sentence, then the consequence. */
+.limit-row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding-left: 12px;
+  border-left: 2px solid var(--line);
+}
+
+.limit-row strong {
+  font-size: var(--fs-13);
+  font-weight: 600;
+  color: var(--text);
+  line-height: 1.4;
+}
+
+.limit-row p {
+  margin: 0;
+  font-size: var(--fs-12);
+  color: var(--text-3);
+  line-height: 1.6;
+  max-width: 78ch;
+}
