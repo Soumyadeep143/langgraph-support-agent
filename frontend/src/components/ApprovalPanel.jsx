@@ -3,6 +3,14 @@ import Icon from './icons.jsx'
 import { Badge, Banner, Button } from './ui.jsx'
 import { label, money, shortDateTime } from '../lib/format.js'
 
+function formatAge(seconds) {
+  if (seconds == null) return 'a while'
+  if (seconds < 90) return `${Math.round(seconds)} seconds`
+  const minutes = Math.round(seconds / 60)
+  if (minutes < 90) return `${minutes} minutes`
+  return `${Math.round(minutes / 60)} hours`
+}
+
 /**
  * The human-in-the-loop gate.
  *
@@ -12,7 +20,19 @@ import { label, money, shortDateTime } from '../lib/format.js'
  * resumes in the same turn. While the ticket is parked here the graph has not
  * executed anything, which is the point of the panel saying so.
  */
-export default function ApprovalPanel({ pending, waitingSince, onDecide, deciding, error }) {
+export default function ApprovalPanel({
+  pending,
+  waitingSince,
+  onDecide,
+  deciding,
+  error,
+  overdue = false,
+  ageSeconds = null,
+  slaMinutes = 30,
+  onEscalate,
+  escalating = false,
+  escalation = null,
+}) {
   const [approver, setApprover] = useState('')
   const [note, setNote] = useState('')
 
@@ -30,6 +50,20 @@ export default function ApprovalPanel({ pending, waitingSince, onDecide, decidin
         <Badge tone="gate">graph suspended</Badge>
       </div>
       <div className="gate-body">
+        {overdue ? (
+          <Banner tone="warn" icon="clock">
+            <strong>This has waited {formatAge(ageSeconds)}, past the {slaMinutes}-minute target.</strong> Nothing
+            has expired and a late decision is still a valid decision. If nobody can take it, hand it off.
+          </Banner>
+        ) : null}
+
+        {escalation ? (
+          <Banner tone="gate" icon="alert">
+            <strong>Handed off by {escalation.by}.</strong> {escalation.reason} The approval is still parked; the
+            person who takes it decides here.
+          </Banner>
+        ) : null}
+
         {pending.simulated !== false ? (
           <Banner tone="warn" icon="alert">
             <strong>This action is simulated.</strong> Approving runs{' '}
@@ -123,6 +157,20 @@ export default function ApprovalPanel({ pending, waitingSince, onDecide, decidin
             Reject
           </Button>
         </div>
+
+        {onEscalate && !escalation ? (
+          <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
+            <Button
+              size="sm"
+              icon="alert"
+              onClick={() => onEscalate(overdue ? 'approval_sla_exceeded' : 'handed_off_by_operator')}
+              disabled={escalating}
+            >
+              {escalating ? 'Handing off…' : 'Hand this to a person'}
+            </Button>
+            <span className="tiny faint">Records the hand-off in the audit log. Does not decide the action.</span>
+          </div>
+        ) : null}
 
         {error ? (
           <Banner tone="danger" icon="alert">

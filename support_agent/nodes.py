@@ -39,16 +39,50 @@ ESCALATION_REASONS = {
 }
 
 
+# Reads may be retried: a transient failure costs a second call, nothing else.
+# The two irreversible tools are deliberately absent. Retrying issue_refund after
+# a failure that happened *after* the write would refund twice, so a failure
+# there is surfaced, never repeated.
+RETRYABLE_TOOLS = frozenset(
+    {"order_lookup", "refund_eligibility", "kb_search", "create_escalation"}
+)
+TOOL_RETRIES = 1
+
+
 def call_tool(name: str, args: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
-    """Invoke a LangChain tool and return (result, call record) without raising."""
+    """Invoke a LangChain tool and return (result, call record) without raising.
+
+    A read tool gets one retry, and the record says how many attempts it took so
+    the console shows a recovered failure instead of hiding it. An irreversible
+    tool gets exactly one attempt.
+    """
     tool = TOOL_MAP[name]
-    try:
-        result = tool.invoke(args)
-        ok = True
-    except Exception as exc:  # noqa: BLE001 - a tool failure becomes a recorded result
-        result = {"error": f"{type(exc).__name__}: {exc}"}
-        ok = False
-    return result, {"name": name, "args": args, "ok": ok}
+    allowed = TOOL_RETRIES if name in RETRYABLE_TOOLS else 0
+    attempts = 0
+    last_error: str | None = None
+    while attempts <= allowed:
+        attempts += 1
+        try:
+            result = tool.invoke(args)
+            return result, {
+                "name": name,
+                "args": args,
+                "ok": True,
+                "attempts": attempts,
+                "retried": attempts > 1,
+            }
+        except Exception as exc:  # noqa: BLE001 - a tool failure becomes a recorded result
+            last_error = f"{type(exc).__name__}: {exc}"
+            if attempts > allowed:
+                break
+    return {"error": last_error or "tool failed", "failed": True}, {
+        "name": name,
+        "args": args,
+        "ok": False,
+        "attempts": attempts,
+        "retried": attempts > 1,
+        "error": last_error,
+    }
 
 
 def _with_call(state: SupportState, call: dict[str, Any], key: str, result: Any) -> dict[str, Any]:
@@ -149,6 +183,25 @@ def order_lookup_node(state: SupportState) -> dict[str, Any]:
         },
     )
     updates: dict[str, Any] = _with_call(state, call, "order_lookup", result)
+    if call.get("ok") is False:
+        # the lookup failed twice: hand it to a person rather than answer from
+        # nothing. No order id is invented and nothing is staged.
+        updates.update(
+            {
+                "status": "escalated",
+                "escalation": {
+                    "reason": "order_lookup_failed",
+                    "queue": "tier2_orders",
+                    "summary": (
+                        "The order lookup failed after a retry, so this ticket went to a person "
+                        "instead of being answered from a guess."
+                    ),
+                    "tool_error": result.get("error"),
+                },
+                "trace": list(state.get("trace", [])) + ["order_lookup"],
+            }
+        )
+        return updates
     if result.get("found"):
         order = result["order"]
         updates.update(
@@ -172,9 +225,11 @@ def order_lookup_node(state: SupportState) -> dict[str, Any]:
 
 def kb_search_node(state: SupportState) -> dict[str, Any]:
     result, call = call_tool("kb_search", {"query": state.get("ticket", ""), "top_k": 3})
+    hits = result.get("hits", []) if isinstance(result, dict) else []
     return {
         **_with_call(state, call, "kb_search", result),
-        "kb_hits": result.get("hits", []) if isinstance(result, dict) else [],
+        # a failed search has no hits, and no hits routes to a person already
+        "kb_hits": hits,
         "trace": list(state.get("trace", [])) + ["kb_search"],
     }
 

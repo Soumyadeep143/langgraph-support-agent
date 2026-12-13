@@ -35,6 +35,7 @@ export default function TicketView({ threadId, spec, onBack, notify, onChanged }
   const [sendError, setSendError] = useState(null)
   const [showRaw, setShowRaw] = useState(false)
   const [audit, setAudit] = useState(null)
+  const [escalating, setEscalating] = useState(false)
   const waking = useSlow(deciding || sending)
   // one key per decision, reused if the operator retries after an error, so a
   // retry cannot decide the same ticket twice
@@ -93,6 +94,20 @@ export default function TicketView({ threadId, spec, onBack, notify, onChanged }
   useEffect(() => {
     loadAudit()
   }, [loadAudit, status])
+
+  const escalate = async (reason) => {
+    setEscalating(true)
+    try {
+      await api.escalate(threadId, { reason, by: 'console operator' })
+      await load()
+      await loadAudit()
+      notify('Handed off. The approval is still parked and in the audit log.', 'success')
+    } catch (err) {
+      notify(err.message, 'error')
+    } finally {
+      setEscalating(false)
+    }
+  }
 
   const decide = async (decision, approver, note) => {
     setDeciding(true)
@@ -242,6 +257,12 @@ export default function TicketView({ threadId, spec, onBack, notify, onChanged }
           onDecide={decide}
           deciding={deciding}
           error={decisionError}
+          overdue={Boolean(summary?.pending_overdue)}
+          ageSeconds={summary?.pending_age_seconds}
+          slaMinutes={summary?.approval_sla_minutes || 30}
+          onEscalate={escalate}
+          escalating={escalating}
+          escalation={summary?.escalation}
         />
       ) : null}
 

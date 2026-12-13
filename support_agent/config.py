@@ -46,6 +46,19 @@ STUB_MODEL = "deterministic-stub"
 DEFAULT_DEMO_TOKEN = "demo-approve"
 
 
+def approval_sla_minutes() -> int:
+    """How long an approval may wait before the console calls it overdue.
+
+    A target, not an enforcement: nothing expires, and a late decision is still
+    a valid decision. It exists so an operator can see what has been sitting.
+    """
+    try:
+        value = int(os.environ.get("SUPPORT_AGENT_APPROVAL_SLA_MINUTES") or 30)
+    except ValueError:
+        value = 30
+    return max(1, value)
+
+
 def demo_token() -> str:
     """Token required on the mutating routes. Empty string disables the gate."""
     return (os.environ.get("SUPPORT_AGENT_DEMO_TOKEN") or DEFAULT_DEMO_TOKEN).strip()

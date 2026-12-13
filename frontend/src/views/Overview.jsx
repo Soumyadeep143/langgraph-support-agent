@@ -158,6 +158,7 @@ export default function Overview({ tickets, loading, error, health, onOpenTicket
                             <span className="mono">{row.pending_order_id || row.order_id || '—'}</span>
                             <span>·</span>
                             <span>waiting {compactAge(row.pending_since)}</span>
+                            {row.overdue ? <Badge tone="danger">overdue</Badge> : null}
                           </span>
                         </div>
                         <div className="row" style={{ gap: 10 }}>

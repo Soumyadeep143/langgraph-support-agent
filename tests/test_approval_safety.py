@@ -271,3 +271,67 @@ def test_the_audit_log_is_newest_first_and_filterable(client: TestClient) -> Non
     assert [row["thread_id"] for row in everything] == ["audit-4", "audit-3"]
     only_three = client.get("/audit", params={"thread_id": "audit-3"}).json()["rows"]
     assert {row["thread_id"] for row in only_three} == {"audit-3"}
+
+
+# ------------------------------------------------------- approval SLA + hand-off
+def test_a_fresh_approval_is_not_overdue(client: TestClient) -> None:
+    body = _park(client, "sla-1")
+    assert body["pending_action"]["order_id"] == "ORD-1007"
+    summary = client.get("/tickets/sla-1").json()
+    assert summary["pending_age_seconds"] is not None
+    assert summary["pending_overdue"] is False
+    assert summary["approval_sla_minutes"] == 30
+    row = next(r for r in client.get("/tickets").json()["tickets"] if r["thread_id"] == "sla-1")
+    assert row["overdue"] is False
+
+
+def test_an_approval_past_the_target_is_flagged_overdue(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _park(client, "sla-2")
+    # the clock is injectable, so "two hours later" is a fact, not a sleep
+    monkeypatch.setenv("SUPPORT_AGENT_NOW", "2026-12-13T12:00:00+05:30")
+    summary = client.get("/tickets/sla-2").json()
+    assert summary["pending_age_seconds"] == 7200
+    assert summary["pending_overdue"] is True
+    row = next(r for r in client.get("/tickets").json()["tickets"] if r["thread_id"] == "sla-2")
+    assert row["overdue"] is True
+
+
+def test_escalating_records_the_hand_off_and_an_audit_row(client: TestClient) -> None:
+    from support_agent import audit
+
+    audit.reset()
+    _park(client, "esc-1")
+    response = client.post(
+        "/tickets/esc-1/escalate",
+        json={"reason": "waited 40 minutes, nobody on shift", "by": "night-ops"},
+        headers=TOKEN,
+    )
+    assert response.status_code == 200
+    body = response.json()
+    assert body["escalation"]["thread_id"] == "esc-1"
+    assert body["escalation"]["by"] == "night-ops"
+
+    summary = client.get("/tickets/esc-1").json()
+    assert summary["escalation"]["reason"] == "waited 40 minutes, nobody on shift"
+    # the approval is still parked: escalating hands it off, it does not decide it
+    assert summary["pending_action"]["order_id"] == "ORD-1007"
+    assert summary["status"] == "awaiting_approval"
+
+    rows = client.get("/audit", params={"thread_id": "esc-1"}).json()["rows"]
+    assert rows[0]["event"] == "approval_escalated"
+    assert rows[0]["outcome"] == "escalated"
+
+
+def test_escalating_needs_a_pending_approval_and_the_token(client: TestClient) -> None:
+    _park(client, "esc-2")
+    assert client.post("/tickets/esc-2/escalate", json={}).status_code == 401
+
+    client.post("/tickets/esc-2/approval", json={"decision": "rejected"}, headers=TOKEN)
+    settled = client.post("/tickets/esc-2/escalate", json={}, headers=TOKEN)
+    assert settled.status_code == 409
+    assert settled.json()["detail"]["code"] == "no_pending_approval"
+
+    missing = client.post("/tickets/nope/escalate", json={}, headers=TOKEN)
+    assert missing.status_code == 404

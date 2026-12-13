@@ -173,6 +173,7 @@ export default function Queue({ tickets, loading, error, onOpenTicket, onNewTick
                             {money(row.pending_amount, row.pending_currency)} staged
                           </span>
                         ) : null}
+                        {row.overdue ? <Badge tone="danger">overdue {compactAge(row.pending_since)}</Badge> : null}
                       </div>
                     </td>
                     <td className="num">{row.turn ?? '–'}</td>
@@ -204,6 +205,7 @@ export default function Queue({ tickets, loading, error, onOpenTicket, onNewTick
                   {row.status === 'awaiting_approval' && row.pending_amount != null ? (
                     <span className="mono" style={{ color: 'var(--warn)' }}>
                       {money(row.pending_amount, row.pending_currency)} staged · {compactAge(row.pending_since)}
+                      {row.overdue ? ' · overdue' : ''}
                     </span>
                   ) : (
                     <span>{relativeTime(row.updated_at)}</span>

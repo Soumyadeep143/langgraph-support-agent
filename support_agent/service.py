@@ -12,12 +12,14 @@ import threading
 import time
 import uuid
 from dataclasses import asdict, dataclass, field
+from datetime import datetime
 from typing import Any
 
 from langchain_core.messages import AIMessage, HumanMessage
 from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.types import Command
 
+from .config import IST, approval_sla_minutes, now
 from .graph import build_graph
 from .logging import ensure_request_id, get_logger
 from .memory import build_checkpointer
@@ -32,6 +34,23 @@ log = get_logger()
 # so two threads cannot create the same lock twice.
 _THREAD_LOCKS: dict[str, threading.Lock] = {}
 _THREAD_LOCKS_GUARD = threading.Lock()
+
+
+def _age_seconds(requested_at: str | None) -> int | None:
+    """Seconds since an approval was requested, or None if it was never asked.
+
+    Measured against the injectable clock, the same one that stamps the request,
+    so a frozen clock cannot make a fresh approval look overdue.
+    """
+    if not requested_at:
+        return None
+    try:
+        asked = datetime.fromisoformat(requested_at)
+    except ValueError:
+        return None
+    if asked.tzinfo is None:
+        asked = asked.replace(tzinfo=asked.tzinfo or IST)
+    return max(0, int((now() - asked).total_seconds()))
 
 
 def thread_lock(thread_id: str) -> threading.Lock:
@@ -282,6 +301,13 @@ class SupportAgent:
         if not values:
             return {"thread_id": thread_id, "found": False}
         pending = self.pending(thread_id) or {}
+        requested_at = pending.get("requested_at")
+        age = _age_seconds(requested_at)
+        escalation = values.get("escalation")
+        if not escalation:
+            from . import escalations
+
+            escalation = escalations.get(thread_id)
         return {
             "thread_id": thread_id,
             "found": True,
@@ -296,10 +322,13 @@ class SupportAgent:
             "customer_id": values.get("customer_id"),
             "customer_email": values.get("customer_email"),
             "pending_action": pending.get("action"),
-            "pending_requested_at": pending.get("requested_at"),
+            "pending_requested_at": requested_at,
+            "pending_age_seconds": age,
+            "pending_overdue": bool(age is not None and age > approval_sla_minutes() * 60),
+            "approval_sla_minutes": approval_sla_minutes(),
             "approval": values.get("approval"),
             "action_result": values.get("action_result"),
-            "escalation": values.get("escalation"),
+            "escalation": escalation,
             "response": values.get("response") or "",
             "tools_called": [call["name"] for call in values.get("tool_calls", [])],
             "tool_calls": list(values.get("tool_calls", [])),
@@ -360,6 +389,8 @@ class SupportAgent:
                     "pending_currency": pending.get("currency"),
                     "pending_order_id": pending.get("order_id"),
                     "pending_since": summary.get("pending_requested_at"),
+                    "pending_age_seconds": summary.get("pending_age_seconds"),
+                    "overdue": summary.get("pending_overdue"),
                     "approval_decision": approval.get("decision"),
                     "escalated": bool(summary.get("escalation")),
                 }

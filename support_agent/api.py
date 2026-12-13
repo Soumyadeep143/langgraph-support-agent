@@ -12,6 +12,7 @@ Endpoints
     POST /tickets/{thread_id}/approval approve or reject the staged action
     GET  /tickets/{thread_id}          state, pending action and conversation history
     GET  /audit                        every approval decision, newest first
+    POST /tickets/{thread_id}/escalate hand a waiting approval to a person
 
 The read routes are open. The two routes that change state require the demo
 token in ``X-Demo-Token``: a gate against drive-by and cross-site writes, not
@@ -40,7 +41,7 @@ from typing import Any, Literal
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, Response
 from pydantic import BaseModel, Field
 
-from . import __version__, audit
+from . import __version__, audit, escalations
 from .config import demo_token, settings_summary
 from .graph import graph_spec
 from .logging import REQUEST_ID_HEADER, get_logger, get_request_id, set_request_id
@@ -125,6 +126,13 @@ class TicketIn(BaseModel):
         default=None, description="Conversation id. Reuse it to keep memory across turns."
     )
     customer_email: str | None = Field(default=None, description="Optional customer email")
+
+
+class EscalateIn(BaseModel):
+    reason: str | None = Field(
+        default=None, max_length=400, description="Why it is being handed off"
+    )
+    by: str | None = Field(default=None, max_length=120, description="Who is handing it off")
 
 
 class ApprovalIn(BaseModel):
@@ -299,6 +307,46 @@ def decide(
         }
     )
     return result.as_dict()
+
+
+@app.post("/tickets/{thread_id}/escalate", dependencies=[Depends(require_demo_token)])
+def escalate(
+    thread_id: str,
+    payload: EscalateIn,
+) -> dict[str, Any]:
+    """Hand a waiting approval to a person, without touching the parked graph."""
+    agent = _agent()
+    summary = agent.state_summary(thread_id)
+    if not summary.get("found"):
+        raise HTTPException(status_code=404, detail=f"thread {thread_id!r} not found")
+    pending = summary.get("pending_action")
+    if not pending:
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "code": "no_pending_approval",
+                "message": f"thread {thread_id!r} has no approval waiting to escalate",
+                "thread_id": thread_id,
+            },
+        )
+    row = escalations.record(thread_id, payload.reason or "approval_sla_exceeded", payload.by)
+    audit.record(
+        {
+            "event": "approval_escalated",
+            "thread_id": thread_id,
+            "approver": row["by"],
+            "note": row["reason"],
+            "amount": pending.get("amount"),
+            "currency": pending.get("currency"),
+            "order_id": pending.get("order_id"),
+            "action": pending.get("type"),
+            "simulated": pending.get("simulated"),
+            "request_id": get_request_id(),
+            "outcome": "escalated",
+            "waited_seconds": summary.get("pending_age_seconds"),
+        }
+    )
+    return {"escalation": row, "pending_age_seconds": summary.get("pending_age_seconds")}
 
 
 @app.get("/audit")

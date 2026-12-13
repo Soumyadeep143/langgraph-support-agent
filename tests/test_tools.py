@@ -191,3 +191,77 @@ def test_escalation_returns_a_reference_and_queue() -> None:
     assert result["escalation_id"].startswith("ESC-")
     assert result["sla_hours"] == 4
     assert result["handoff"]
+
+
+def test_a_read_tool_is_retried_once_and_the_record_says_so(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from support_agent import nodes
+    from support_agent.tools import TOOL_MAP
+
+    calls = {"n": 0}
+    real = TOOL_MAP["order_lookup"]
+
+    class Flaky:
+        name = "order_lookup"
+
+        def invoke(self, args: dict[str, object]) -> object:
+            calls["n"] += 1
+            if calls["n"] == 1:
+                raise TimeoutError("upstream timed out")
+            return real.invoke(args)
+
+    monkeypatch.setitem(TOOL_MAP, "order_lookup", Flaky())
+    result, call = nodes.call_tool("order_lookup", {"order_id": "ORD-1001"})
+    assert calls["n"] == 2
+    assert call["ok"] is True
+    assert call["attempts"] == 2
+    assert call["retried"] is True
+    assert result["found"] is True
+
+
+def test_an_irreversible_tool_is_never_retried(monkeypatch: pytest.MonkeyPatch) -> None:
+    from support_agent import nodes
+    from support_agent.tools import TOOL_MAP
+
+    calls = {"n": 0}
+
+    class Broken:
+        name = "issue_refund"
+
+        def invoke(self, args: dict[str, object]) -> object:
+            calls["n"] += 1
+            raise RuntimeError("ledger unavailable")
+
+    monkeypatch.setitem(TOOL_MAP, "issue_refund", Broken())
+    result, call = nodes.call_tool("issue_refund", {"order_id": "ORD-1001", "amount": 1.0})
+    assert calls["n"] == 1
+    assert call["ok"] is False
+    assert call["attempts"] == 1
+    assert result["failed"] is True
+
+
+def test_a_failed_order_lookup_escalates_instead_of_guessing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from support_agent import nodes
+    from support_agent.state import SupportState
+    from support_agent.tools import TOOL_MAP
+
+    class Broken:
+        name = "order_lookup"
+
+        def invoke(self, args: dict[str, object]) -> object:
+            raise ConnectionError("store unreachable")
+
+    monkeypatch.setitem(TOOL_MAP, "order_lookup", Broken())
+    state: SupportState = {
+        "ticket": "I want a refund for ORD-1001",
+        "order_id": "ORD-1001",
+        "trace": ["ingest", "triage"],
+    }
+    updates = nodes.order_lookup_node(state)
+    assert updates["status"] == "escalated"
+    assert updates["escalation"]["reason"] == "order_lookup_failed"
+    assert "ConnectionError" in updates["escalation"]["tool_error"]
+    assert "pending_action" not in updates
