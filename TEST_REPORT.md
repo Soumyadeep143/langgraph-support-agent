@@ -1,0 +1,77 @@
+# Test report
+
+All numbers below are from runs on 2026-12-13 in this repository.
+
+## Backend: 122 passed, 92.79% coverage
+
+```
+$ python -m pytest tests
+122 passed in 4.97s
+TOTAL   1360   98   93%
+Required test coverage of 90% reached. Total coverage: 92.79%
+```
+
+Six of those are new, in `tests/test_console_api.py`, covering the surface this
+redesign added:
+
+- `GET /graph` describes the compiled graph: 10 nodes, the gate, both gate exits
+  marked as branches
+- `graph_spec()` works without a checkpointer
+- `GET /tickets` lists threads newest first with the staged amount and the
+  customer's message
+- `GET /tickets?status=` filters, including a multi-value filter and a status
+  with no rows
+- `GET /tickets?limit=0` and `=500` are rejected with 422
+- a turn's `node_events` line up with its `trace`, carry non-negative durations,
+  and survive a reload through `GET /tickets/{id}`
+
+Static checks:
+
+```
+$ python -m ruff check .          -> All checks passed!
+$ python -m ruff format --check . -> 35 files already formatted
+$ python -m mypy                  -> Success: no issues found in 31 source files
+```
+
+## Frontend build
+
+```
+$ cd frontend && npm run build
+dist/assets/index-DZmEDEdM.js   383.79 kB | gzip: 123.62 kB
+dist/assets/Workflow-*.js         6.82 kB | gzip:   2.32 kB
+dist/assets/System-*.js           6.18 kB | gzip:   2.26 kB
+dist/assets/index-*.css          42.20 kB | gzip:  10.90 kB
+built in 256ms
+```
+
+## Browser suite: 13 passed, 1 skipped against production
+
+```
+$ cd frontend
+$ BASE_URL=https://langgraph-support-agent.vercel.app npx playwright test
+1 skipped
+13 passed (16.9s)
+```
+
+The skip is the 12-viewport overflow matrix, which runs once on the desktop
+project rather than twice.
+
+| Test | What it proves |
+| --- | --- |
+| overview states the triage mode and renders real queue counts | the stub disclosure is present and the counters come from `GET /tickets` |
+| every section is reachable and renders without console errors | four sections render, no page errors, no console errors |
+| a staged refund pauses the graph and approving it issues a refund | the gate appears, Approve resumes the graph, `refund RF-...` is shown, and `GET /tickets/{id}` agrees: resolved, approved, `action_result.status = issued` |
+| rejecting leaves the order untouched and says so | Reject resolves the thread with `decision: rejected` and no `action_result` |
+| the trace shows the nodes the graph visited, with timings | every node in the API's trace is rendered in the ticket's trace |
+| no viewport overflows horizontally | 12 viewports x 4 pages, 0 overflow |
+| the primary controls have accessible names and one main landmark | no unnamed buttons, one `<main>`, a visible nav |
+
+Run in both a 1440x900 desktop and a Pixel 7 profile.
+
+## Known test gaps
+
+- Concurrency is not covered: two simultaneous approvals on one thread both
+  return 200 (see PRODUCTION_AUDIT.md). The suite has no test for it because the
+  behaviour is currently wrong.
+- No visual-regression baseline is stored; screenshots are produced and inspected
+  per run.
