@@ -245,6 +245,15 @@ def require_operator(request: Request, minimum: str = "approver") -> dict[str, s
     """
     token = (request.headers.get(OPERATOR_HEADER) or "").strip()
     registry = operators()
+    if not token and demo_open_approvals():
+        # A public demo that hands out its approver token must keep working for
+        # a console build that has not learned to send it yet. The demo token is
+        # the identity here, and the System page says this deployment is open.
+        demo = (request.headers.get("X-Demo-Token") or "").strip()
+        if demo and demo == demo_token():
+            served = _demo_operator_token()
+            if served:
+                token = served
     if not token or token not in registry:
         raise HTTPException(
             status_code=401,

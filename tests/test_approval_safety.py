@@ -342,8 +342,14 @@ def test_escalating_needs_a_pending_approval_and_the_token(client: TestClient) -
 
 
 # --------------------------------------------------------- operator permission
-def test_approving_needs_an_operator_token(client: TestClient) -> None:
-    """The demo token opens the route; the operator token authorises the decision."""
+def test_approving_needs_an_operator_token(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The demo token opens the route; the operator token authorises the decision.
+
+    On a private deployment the demo token does not stand in for an operator.
+    """
+    monkeypatch.setenv("SUPPORT_AGENT_DEMO_OPEN_APPROVALS", "false")
     _park(client, "perm-1")
     anonymous = client.post(
         "/tickets/perm-1/approval", json={"decision": "approved"}, headers=TOKEN
@@ -401,7 +407,10 @@ def test_the_audit_row_names_the_token_holder_not_the_typed_name(
     audit.reset()
 
 
-def test_escalating_needs_an_operator_token(client: TestClient) -> None:
+def test_escalating_needs_an_operator_token(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("SUPPORT_AGENT_DEMO_OPEN_APPROVALS", "false")
     _park(client, "perm-4")
     refused = client.post("/tickets/perm-4/escalate", json={"reason": "stuck"}, headers=TOKEN)
     assert refused.status_code == 401
@@ -420,3 +429,30 @@ def test_a_private_deployment_does_not_serve_the_operator_token(
     private = client.get("/config").json()
     assert private["operator_token"] is None
     assert private["demo_open_approvals"] is False
+
+
+def test_an_open_demo_still_accepts_the_demo_token_as_the_operator(
+    client: TestClient,
+) -> None:
+    """A console build that predates the operator header must keep working.
+
+    This deployment is a public demo and says so; when it stops serving the
+    operator token the demo token stops standing in for one.
+    """
+    _park(client, "perm-5")
+    response = client.post("/tickets/perm-5/approval", json={"decision": "approved"}, headers=TOKEN)
+    assert response.status_code == 200
+
+    row = client.get("/audit", params={"thread_id": "perm-5"}).json()["rows"][0]
+    assert row["operator"] == "demo operator"
+    audit.reset()
+
+
+def test_a_private_deployment_refuses_the_demo_token_as_an_operator(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("SUPPORT_AGENT_DEMO_OPEN_APPROVALS", "false")
+    _park(client, "perm-6")
+    response = client.post("/tickets/perm-6/approval", json={"decision": "approved"}, headers=TOKEN)
+    assert response.status_code == 401
+    assert response.json()["detail"]["code"] == "operator_required"
