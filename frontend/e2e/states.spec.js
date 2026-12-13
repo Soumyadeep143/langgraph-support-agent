@@ -1,0 +1,72 @@
+import { expect, test } from '@playwright/test'
+
+// Unreachable, slow and empty must look like three different things.
+//
+// A stranger who opens this on a sleeping free instance used to get skeletons
+// and zeros, and "0 threads" reads as an empty product rather than an
+// unreachable service. These tests force each condition in the browser instead
+// of describing it, so the claim is measured rather than asserted in prose.
+
+const OVERVIEW = '/#/overview'
+
+test('unreachable API says so and shows no invented zero', async ({ page }) => {
+  await page.route('**/api/**', (route) => route.abort('failed'))
+  await page.goto(OVERVIEW)
+
+  await expect(page.getByRole('heading', { name: /can't reach/i })).toBeVisible()
+  await expect(page.getByRole('button', { name: /try again/i })).toBeVisible()
+
+  // The lie this replaces: a zero count presented as if the service had answered.
+  await expect(page.getByText(/threads in the checkpointer/i)).toHaveCount(0)
+  await expect(page.getByText(/0\s+threads/i)).toHaveCount(0)
+})
+
+test('a slow API says it is waiting, not that the queue is empty', async ({ page }) => {
+  await page.route('**/api/**', async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, 7000))
+    await route.continue()
+  })
+  await page.goto(OVERVIEW)
+
+  await expect(page.getByRole('heading', { name: /waiting for .* to wake up/i })).toBeVisible({ timeout: 20000 })
+  await expect(page.getByText(/threads in the checkpointer/i)).toHaveCount(0)
+})
+
+test('a genuinely empty queue says it is empty, and offers the first ticket', async ({ page }) => {
+  await page.route('**/api/tickets**', (route) =>
+    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ count: 0, tickets: [] }) }),
+  )
+  await page.goto(OVERVIEW)
+
+  await expect(page.getByRole('heading', { name: /the queue is empty/i })).toBeVisible()
+  await expect(page.getByRole('button', { name: /send the first ticket/i })).toBeVisible()
+  await expect(page.getByRole('heading', { name: /can't reach/i })).toHaveCount(0)
+})
+
+test('retry after an outage reads the service again and shows real data', async ({ page }) => {
+  await page.route('**/api/**', (route) => route.abort('failed'))
+  await page.goto(OVERVIEW)
+  await expect(page.getByRole('heading', { name: /can't reach/i })).toBeVisible()
+
+  await page.unroute('**/api/**')
+  await page.getByRole('button', { name: /try again/i }).click()
+
+  await expect(page.getByRole('heading', { name: 'Operations overview' })).toBeVisible()
+  // Either a real count or a real empty state is fine here; what must be gone
+  // is the unreachable panel and its "no data" claim.
+  await expect(page.getByText(/threads in the checkpointer|the queue is empty/i).first()).toBeVisible({ timeout: 20000 })
+  await expect(page.getByRole('heading', { name: /can't reach/i })).toHaveCount(0)
+})
+
+test('the queue page draws the same three states', async ({ page }) => {
+  await page.route('**/api/**', (route) => route.abort('failed'))
+  await page.goto('/#/queue')
+  await expect(page.getByRole('heading', { name: /can't reach/i })).toBeVisible()
+
+  await page.unroute('**/api/**')
+  await page.route('**/api/tickets**', (route) =>
+    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ count: 0, tickets: [] }) }),
+  )
+  await page.getByRole('button', { name: /try again/i }).click()
+  await expect(page.getByRole('heading', { name: /no tickets on this deployment/i })).toBeVisible({ timeout: 20000 })
+})

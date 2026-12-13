@@ -5,7 +5,7 @@ import Icon, { BrandMark } from './components/icons.jsx'
 import Composer from './components/Composer.jsx'
 import ColdStartNotice from './components/ColdStart.jsx'
 import { Button, Sheet, SkeletonRows, Toasts } from './components/ui.jsx'
-import { useAsync, useMediaQuery, usePolling, usePrefersReducedMotion, useSlow } from './lib/hooks.js'
+import { useAsync, useElapsed, useMediaQuery, usePolling, usePrefersReducedMotion, useSlow } from './lib/hooks.js'
 import Overview from './views/Overview.jsx'
 import Queue from './views/Queue.jsx'
 import TicketView from './views/TicketView.jsx'
@@ -95,6 +95,8 @@ export default function App() {
   const active = route.name === 'ticket' ? { title: 'Ticket', subtitle: route.threadId } : NAV.find((item) => item.key === route.name) || NAV[0]
   const apiState = health.error ? 'error' : health.data?.status === 'ok' ? 'ok' : 'warn'
   const waking = useSlow(health.loading && !health.data)
+  const ticketsSlow = useSlow(tickets.loading && !tickets.data)
+  const ticketsWait = useElapsed(tickets.loading && !tickets.data)
   const awaiting = (tickets.data?.tickets || []).filter((row) => row.status === 'awaiting_approval').length
 
   return (
@@ -155,7 +157,7 @@ export default function App() {
               </div>
               <div className="rail-stat">
                 <span>Waiting</span>
-                <strong>{awaiting}</strong>
+                <strong>{tickets.data ? awaiting : '–'}</strong>
               </div>
             </div>
             <p className="tiny faint" style={{ margin: 0, padding: '0 2px' }}>
@@ -231,6 +233,8 @@ export default function App() {
                       tickets={tickets.data}
                       loading={tickets.loading}
                       error={tickets.error}
+                      slow={ticketsSlow}
+                      waitedSeconds={ticketsWait}
                       onOpenTicket={(id) => navigate('ticket', id)}
                       onNewTicket={() => setComposerOpen(true)}
                       onRefresh={tickets.reload}
@@ -256,6 +260,8 @@ export default function App() {
                       tickets={tickets.data}
                       loading={tickets.loading}
                       error={tickets.error}
+                      slow={ticketsSlow}
+                      waitedSeconds={ticketsWait}
                       health={health.data}
                       onOpenTicket={(id) => navigate('ticket', id)}
                       onNewTicket={() => setComposerOpen(true)}

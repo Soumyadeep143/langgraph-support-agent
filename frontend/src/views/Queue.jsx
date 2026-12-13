@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react'
 import Icon from '../components/icons.jsx'
-import { Badge, Button, Card, CardHeader, EmptyState, ErrorState, SkeletonRows, StatusBadge } from '../components/ui.jsx'
+import { Badge, Button, Card, CardHeader, EmptyState, SkeletonRows, StatusBadge } from '../components/ui.jsx'
+import { ApiUnreachable, ApiWaking, RealEmpty } from '../components/ApiState.jsx'
 import { compactAge, label, money, relativeTime, truncate } from '../lib/format.js'
 import { useMediaQuery } from '../lib/hooks.js'
 
@@ -11,7 +12,7 @@ const FILTERS = [
   { key: 'escalated', label: 'Escalated' },
 ]
 
-export default function Queue({ tickets, loading, error, onOpenTicket, onNewTicket, onRefresh }) {
+export default function Queue({ tickets, loading, error, slow, waitedSeconds, onOpenTicket, onNewTicket, onRefresh }) {
   const [filter, setFilter] = useState('all')
   const [query, setQuery] = useState('')
   const wide = useMediaQuery('(min-width: 900px)')
@@ -93,25 +94,35 @@ export default function Queue({ tickets, loading, error, onOpenTicket, onNewTick
           </div>
         </div>
 
-        {error ? (
-          <ErrorState title="The queue did not load" message={error.message} code={error.code} onRetry={onRefresh} />
-        ) : loading && !tickets ? (
+        {!tickets && error ? (
           <div className="card-body">
+            <ApiUnreachable what="the ticket service" error={error} onRetry={onRefresh} />
+          </div>
+        ) : !tickets && slow ? (
+          <div className="card-body">
+            <ApiWaking what="the ticket service" elapsedSeconds={waitedSeconds} onRetry={onRefresh} />
+          </div>
+        ) : !tickets ? (
+          <div className="card-body" aria-busy="true">
+            <p className="tiny faint" style={{ marginBottom: 10 }}>
+              Reading the service…
+            </p>
             <SkeletonRows rows={5} height={18} />
           </div>
         ) : !rows.length ? (
-          <EmptyState
-            icon="ticket"
-            title="No tickets on this deployment"
-            action={
-              <Button variant="primary" icon="plus" onClick={onNewTicket} style={{ marginTop: 8 }}>
-                Send the first ticket
-              </Button>
-            }
-          >
-            The checkpointer has no threads yet. A ticket you send here runs the real graph: triage, tools, and the
-            approval gate when money would move.
-          </EmptyState>
+          <div className="card-body">
+            <RealEmpty
+              title="No tickets on this deployment"
+              what="checkpointer"
+              action={
+                <Button variant="primary" icon="plus" onClick={onNewTicket}>
+                  Send the first ticket
+                </Button>
+              }
+            >
+              A ticket you send here runs the real graph: triage, tools, and the approval gate when money would move.
+            </RealEmpty>
+          </div>
         ) : !filtered.length ? (
           <EmptyState icon="search" title="No tickets match">
             Nothing matches “{query}”{filter !== 'all' ? ` with status ${label(filter)}` : ''}. Clear the search or pick

@@ -1,6 +1,7 @@
 import React, { useMemo } from 'react'
 import Icon from '../components/icons.jsx'
-import { Badge, Banner, Bars, Button, Card, CardHeader, Donut, EmptyState, ErrorState, Kpi, SkeletonRows, StatusBadge } from '../components/ui.jsx'
+import { Badge, Banner, Bars, Button, Card, CardHeader, Donut, EmptyState, Kpi, SkeletonRows, StatusBadge } from '../components/ui.jsx'
+import { ApiLoading, ApiUnreachable, ApiWaking, RealEmpty } from '../components/ApiState.jsx'
 import { compactAge, label, money, relativeTime, truncate } from '../lib/format.js'
 
 const STATUS_COLORS = {
@@ -10,7 +11,7 @@ const STATUS_COLORS = {
   other: 'var(--line-strong)',
 }
 
-export default function Overview({ tickets, loading, error, health, onOpenTicket, onNewTicket, onRefresh, onSeeQueue }) {
+export default function Overview({ tickets, loading, error, slow, waitedSeconds, health, onOpenTicket, onNewTicket, onRefresh, onSeeQueue }) {
   const rows = tickets?.tickets || []
   // While the first request is in flight there is no honest count to show, so the
   // footnote says that instead of claiming an empty queue.
@@ -78,15 +79,24 @@ export default function Overview({ tickets, loading, error, health, onOpenTicket
         </div>
       )}
 
-      {error ? (
-        <Card>
-          <ErrorState
-            title="The ticket queue did not load"
-            message={error.message}
-            code={error.code}
-            onRetry={onRefresh}
-          />
-        </Card>
+      {!tickets && error ? (
+        <ApiUnreachable what="the ticket service" error={error} onRetry={onRefresh} />
+      ) : !tickets && slow ? (
+        <ApiWaking what="the ticket service" elapsedSeconds={waitedSeconds} onRetry={onRefresh} />
+      ) : !tickets ? (
+        <ApiLoading />
+      ) : stats.total === 0 ? (
+        <RealEmpty
+          title="The queue is empty"
+          what="checkpointer"
+          action={
+            <Button variant="primary" icon="plus" onClick={onNewTicket}>
+              Send the first ticket
+            </Button>
+          }
+        >
+          The service answered and holds no threads at all.
+        </RealEmpty>
       ) : (
         <>
           <div className="grid-kpi">
@@ -180,7 +190,17 @@ export default function Overview({ tickets, loading, error, health, onOpenTicket
             </Card>
 
             <Card>
-              <CardHeader title="Status mix" subtitle={`${stats.total} threads in the checkpointer`} icon="activity" />
+              <CardHeader
+                title="Status mix"
+                subtitle={
+                  !tickets
+                    ? error
+                      ? 'the service could not be reached'
+                      : 'waiting for the service'
+                    : `${stats.total} threads in the checkpointer`
+                }
+                icon="activity"
+              />
               <div className="card-body" style={{ paddingTop: 12 }}>
                 {loading && !tickets ? (
                   <SkeletonRows rows={3} height={16} />

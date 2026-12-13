@@ -179,3 +179,20 @@ export function useCopy() {
 
   return { copied, copy }
 }
+
+/** Seconds since `active` turned true, for saying how long a wait has lasted. */
+export function useElapsed(active) {
+  const [seconds, setSeconds] = useState(0)
+
+  useEffect(() => {
+    if (!active) {
+      setSeconds(0)
+      return undefined
+    }
+    const started = Date.now()
+    const timer = setInterval(() => setSeconds(Math.round((Date.now() - started) / 1000)), 1000)
+    return () => clearInterval(timer)
+  }, [active])
+
+  return seconds
+}

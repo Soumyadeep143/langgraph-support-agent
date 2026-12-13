@@ -579,10 +579,15 @@
   }
 }
 
+/* Reserves the disclosure's height before /health answers, so its arrival
+   cannot shift the page. It must not look like a broken empty box while it
+   waits, so it draws nothing. */
 .banner-placeholder {
   height: 84px;
-  border-style: dashed;
-  background: var(--surface-1);
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  visibility: hidden;
 }
 
 @media (max-width: 719px) {
@@ -951,4 +956,61 @@ a.tiny {
   a.tiny {
     min-height: 32px;
   }
+}
+
+/* ------------------------------------------------------- connection states */
+.state-panel {
+  display: flex;
+  gap: var(--sp-3);
+  align-items: flex-start;
+}
+
+.state-panel-danger {
+  border-color: color-mix(in oklab, var(--danger) 40%, var(--line));
+}
+
+.state-panel-empty {
+  border-color: color-mix(in oklab, var(--accent) 30%, var(--line));
+}
+
+.state-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border-radius: var(--r-md);
+  flex: 0 0 auto;
+  background: var(--surface-3);
+  color: var(--text-2);
+}
+
+.state-icon-warn {
+  background: color-mix(in oklab, var(--warn) 18%, transparent);
+  color: var(--warn);
+}
+
+.state-icon-danger {
+  background: color-mix(in oklab, var(--danger) 18%, transparent);
+  color: var(--danger);
+}
+
+.state-icon-ok {
+  background: color-mix(in oklab, var(--accent) 16%, transparent);
+  color: var(--accent);
+}
+
+.state-title {
+  font-size: var(--fs-16);
+  font-weight: 600;
+  margin: 0;
+  letter-spacing: -0.01em;
+}
+
+.state-copy {
+  margin: 0;
+  font-size: var(--fs-13);
+  color: var(--text-2);
+  line-height: 1.55;
+  max-width: 62ch;
 }
