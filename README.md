@@ -183,6 +183,32 @@ Optional: copy `.env.example` to `.env` to set a provider key. `make test`, `mak
 
 Useful flags: `ticket --json` prints the whole turn (intent, tool calls, tool results, pending action, reply). `run_evals.py --markdown` regenerates the table below, `--json` emits machine-readable results, `--strict` exits non-zero if a case fails.
 
+## Console
+
+A React console for the API lives in `frontend/` and is deployed at
+<https://langgraph-support-agent.vercel.app>. It shows the whole turn: the
+ticket form, the conversation, triage (intent, urgency, confidence and whether
+that came from a model or the rule-based path), the node-by-node execution
+trace, the tool calls with their arguments and results, and the approval gate
+with approve and reject. A paused thread can be reopened from the history list,
+and the system view states the service's real model mode.
+
+```bash
+cd frontend
+npm install
+npm run dev        # http://localhost:5173, proxies /api to localhost:8000
+```
+
+`SUPPORT_API=https://langgraph-support-agent.onrender.com npm run dev` points the
+dev server at the deployed API instead. In production the browser only calls
+`/api/*`, which `frontend/vercel.json` rewrites to the Render service, so no
+cross-origin request is made and the API needs no CORS middleware.
+
+When the service reports `llm_enabled: false`, the console says so in a banner
+and in the triage panel: the intent, urgency and confidence are real outputs of
+the deterministic rules in `triage.py`, not a language model's, and the UI never
+presents them as one.
+
 ## Deploy
 
 The image is self-contained: the package, the fixtures and a writable state directory,
