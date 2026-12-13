@@ -62,3 +62,26 @@ default).
 - Real iOS Safari and Android Chrome hardware. Chromium emulation only.
 - Landscape phones (e.g. 844x390) are not in the required matrix and were not
   measured.
+
+## Measured pass after the P0 fixes
+
+`frontend/scripts/responsive-audit.mjs` loads each route at 12 viewports
+(320x568, 360x800, 375x812, 390x844, 430x932, 600x960, 768x1024, 1024x768,
+1280x800, 1366x768, 1440x900, 1920x1080) and measures, in the page:
+
+- document horizontal overflow (`scrollWidth - clientWidth`)
+- any element whose box crosses the viewport edge, excluding fixed elements,
+  hidden-overflow clips and anything inside a horizontally scrollable strip
+- every button, link, input and `[role=button]` smaller than 24x24 (WCAG 2.5.8 AA)
+
+Result on the current build: `NO FAULTS across 12 viewports x 4 routes`
+(overview, queue, ticket, system).
+
+What the first run found and what changed:
+
+- 19px and 20px targets: `a.tiny` links and the overview row buttons now carry a
+  real box (24px, 26px), and coarse pointers get 32px links, 40px tabs and 40px
+  row buttons for thumbs rather than mice.
+- The queue filter tabs run past the edge on 320-390px screens. That strip is
+  `overflow-x: auto`, so the tabs are reachable by scrolling; the audit now
+  exempts horizontally scrollable strips instead of calling them overflow.

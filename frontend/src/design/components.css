@@ -923,3 +923,32 @@
     opacity: 0.55;
   }
 }
+
+/* Touch and click targets. WCAG 2.5.8 wants 24x24 as a floor; the measured
+   audit found 19px links and 20px row buttons, so those get a real box.
+   Coarse pointers get thumb-sized targets rather than mouse-sized ones. */
+a.tiny {
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
+}
+
+.activity-title button {
+  min-height: 26px;
+  display: inline-flex;
+  align-items: center;
+}
+
+@media (pointer: coarse) {
+  .tab {
+    min-height: 40px;
+  }
+
+  .activity-title button {
+    min-height: 40px;
+  }
+
+  a.tiny {
+    min-height: 32px;
+  }
+}
