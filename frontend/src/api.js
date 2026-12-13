@@ -122,6 +122,8 @@ export const api = {
       headers: { 'Idempotency-Key': payload.idempotency_key || newIdempotencyKey() },
     }),
   ticket: (threadId) => request(`/tickets/${encodeURIComponent(threadId)}`),
+  audit: (threadId, limit = 20) =>
+    request(`/audit?limit=${limit}&thread_id=${encodeURIComponent(threadId)}`, { timeout: 20000 }),
 }
 
 export { newIdempotencyKey }

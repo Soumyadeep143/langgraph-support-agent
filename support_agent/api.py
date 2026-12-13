@@ -11,6 +11,7 @@ Endpoints
     POST /tickets                      send a customer message, get the turn result
     POST /tickets/{thread_id}/approval approve or reject the staged action
     GET  /tickets/{thread_id}          state, pending action and conversation history
+    GET  /audit                        every approval decision, newest first
 
 The read routes are open. The two routes that change state require the demo
 token in ``X-Demo-Token``: a gate against drive-by and cross-site writes, not
@@ -39,10 +40,10 @@ from typing import Any, Literal
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, Response
 from pydantic import BaseModel, Field
 
-from . import __version__
+from . import __version__, audit
 from .config import demo_token, settings_summary
 from .graph import graph_spec
-from .logging import REQUEST_ID_HEADER, get_logger, set_request_id
+from .logging import REQUEST_ID_HEADER, get_logger, get_request_id, set_request_id
 from .memory import checkpointer_info, close_checkpointer
 from .service import NoPendingApproval, SupportAgent, get_agent
 from .tools import ALL_TOOLS, TOOL_KIND, TOOL_SOURCE
@@ -254,11 +255,26 @@ def decide(
 ) -> dict[str, Any]:
     agent = _agent()
     key = (payload.idempotency_key or idempotency_key or "").strip() or None
+    pending = (agent.pending(thread_id) or {}).get("action") or {}
+    base = {
+        "thread_id": thread_id,
+        "decision": payload.decision,
+        "approver": payload.approver or "human-reviewer",
+        "note": payload.note or "",
+        "amount": pending.get("amount"),
+        "currency": pending.get("currency"),
+        "order_id": pending.get("order_id"),
+        "action": pending.get("type"),
+        "simulated": pending.get("simulated"),
+        "idempotency_key": key or "",
+        "request_id": get_request_id(),
+    }
     try:
         result = agent.resume(
             thread_id, payload.decision, payload.approver, payload.note, idempotency_key=key
         )
     except NoPendingApproval as exc:
+        audit.record({**base, "event": "approval_refused", "outcome": "refused", "refund_id": None})
         raise HTTPException(
             status_code=409,
             detail={
@@ -271,7 +287,28 @@ def decide(
                 ),
             },
         ) from exc
+    action_result = result.action_result or {}
+    refund = action_result.get("refund") or action_result.get("cancellation") or {}
+    audit.record(
+        {
+            **base,
+            "event": "approval_decision",
+            "outcome": result.status,
+            "refund_id": refund.get("refund_id"),
+            "executed": bool(action_result),
+        }
+    )
     return result.as_dict()
+
+
+@app.get("/audit")
+def read_audit(
+    limit: int = Query(default=100, ge=1, le=500),
+    thread_id: str | None = Query(default=None, description="Only rows for this thread"),
+) -> dict[str, Any]:
+    """Every decision this service has accepted, newest first."""
+    rows = audit.read(limit=limit, thread_id=thread_id)
+    return {"count": len(rows), "rows": rows, "path": "audit.jsonl on the service disk"}
 
 
 @app.get("/tickets/{thread_id}")

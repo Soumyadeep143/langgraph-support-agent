@@ -32,6 +32,7 @@ export default function TicketView({ threadId, spec, onBack, notify, onChanged }
   const [sending, setSending] = useState(false)
   const [sendError, setSendError] = useState(null)
   const [showRaw, setShowRaw] = useState(false)
+  const [audit, setAudit] = useState(null)
   // one key per decision, reused if the operator retries after an error, so a
   // retry cannot decide the same ticket twice
   const decisionKey = useRef(null)
@@ -76,6 +77,19 @@ export default function TicketView({ threadId, spec, onBack, notify, onChanged }
     for (const event of nodeEvents) map[event.node] = event.duration_ms
     return map
   }, [nodeEvents])
+
+  const loadAudit = useCallback(async () => {
+    try {
+      const rows = await api.audit(threadId)
+      setAudit(rows)
+    } catch {
+      setAudit(null)
+    }
+  }, [threadId])
+
+  useEffect(() => {
+    loadAudit()
+  }, [loadAudit, status])
 
   const decide = async (decision, approver, note) => {
     setDeciding(true)
@@ -242,6 +256,41 @@ export default function TicketView({ threadId, spec, onBack, notify, onChanged }
             </div>
           ) : null}
         </Banner>
+      ) : null}
+
+      {audit?.rows?.length ? (
+        <Card>
+          <CardHeader
+            title="Decision log"
+            subtitle={`${audit.rows.length} entries for this thread, newest first`}
+            icon="clock"
+          />
+          <div className="card-body" style={{ paddingTop: 8 }}>
+            <div className="activity">
+              {audit.rows.map((row, index) => (
+                <div className="activity-item" key={`${row.ts}-${index}`}>
+                  <div className="activity-main">
+                    <span className="activity-title">
+                      <Badge tone={row.decision === 'approved' ? 'accent' : row.decision === 'rejected' ? 'danger' : 'warn'}>
+                        {row.decision}
+                      </Badge>
+                      <span className="tiny muted">{row.event}</span>
+                      {row.refund_id ? <span className="mono tiny">{row.refund_id}</span> : null}
+                    </span>
+                    <span className="stat-line">
+                      <span>{row.approver}</span>
+                      <span>·</span>
+                      <span>{shortDateTime(row.ts)}</span>
+                      {row.amount != null ? <span>· {money(row.amount, row.currency)}</span> : null}
+                      {row.simulated ? <span>· simulated</span> : null}
+                    </span>
+                  </div>
+                  <span className="tiny faint mono">{row.outcome}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+        </Card>
       ) : null}
 
       {escalation ? (

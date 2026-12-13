@@ -216,3 +216,58 @@ def test_the_pending_action_carries_the_simulated_flag(client: TestClient) -> No
     assert action["simulated"] is True
     assert action["tool"] == "issue_refund"
     assert action["order_id"] == "ORD-1007"
+
+
+# -------------------------------------------------------------- audit log
+def test_a_decision_is_written_to_the_audit_log(client: TestClient) -> None:
+    from support_agent import audit
+
+    audit.reset()
+    _park(client, "audit-1")
+    client.post(
+        "/tickets/audit-1/approval",
+        json={"decision": "approved", "approver": "ops-lead", "note": "photo supplied"},
+        headers=TOKEN,
+    )
+
+    rows = client.get("/audit", params={"thread_id": "audit-1"}).json()
+    assert rows["count"] == 1
+    row = rows["rows"][0]
+    assert row["decision"] == "approved"
+    assert row["approver"] == "ops-lead"
+    assert row["note"] == "photo supplied"
+    assert row["amount"] == 89.0
+    assert row["order_id"] == "ORD-1007"
+    assert row["refund_id"].startswith("RF-")
+    assert row["executed"] is True
+    assert row["simulated"] is True
+    assert row["request_id"]
+
+
+def test_a_refused_decision_is_logged_without_a_refund(client: TestClient) -> None:
+    from support_agent import audit
+
+    audit.reset()
+    _park(client, "audit-2")
+    client.post("/tickets/audit-2/approval", json={"decision": "approved"}, headers=TOKEN)
+    second = client.post("/tickets/audit-2/approval", json={"decision": "rejected"}, headers=TOKEN)
+    assert second.status_code == 409
+
+    rows = client.get("/audit", params={"thread_id": "audit-2"}).json()["rows"]
+    assert [row["event"] for row in rows] == ["approval_refused", "approval_decision"]
+    assert rows[0]["refund_id"] is None
+
+
+def test_the_audit_log_is_newest_first_and_filterable(client: TestClient) -> None:
+    from support_agent import audit
+
+    audit.reset()
+    _park(client, "audit-3")
+    _park(client, "audit-4")
+    client.post("/tickets/audit-3/approval", json={"decision": "rejected"}, headers=TOKEN)
+    client.post("/tickets/audit-4/approval", json={"decision": "approved"}, headers=TOKEN)
+
+    everything = client.get("/audit").json()["rows"]
+    assert [row["thread_id"] for row in everything] == ["audit-4", "audit-3"]
+    only_three = client.get("/audit", params={"thread_id": "audit-3"}).json()["rows"]
+    assert {row["thread_id"] for row in only_three} == {"audit-3"}
