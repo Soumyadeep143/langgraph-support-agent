@@ -1,0 +1,21 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "langgraph-support-agent"
+version = "1.0.0"
+description = "LangGraph support-triage agent with a human approval gate, tools, memory, eval suite and FastAPI service"
+requires-python = ">=3.10"
+
+[tool.setuptools.packages.find]
+include = ["support_agent*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+filterwarnings = ["ignore::DeprecationWarning"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py310"

@@ -1,0 +1,34 @@
+[
+  {
+    "customer_id": "CUST-001",
+    "name": "Priya Nair",
+    "email": "priya.nair@example.com",
+    "tier": "plus",
+    "member_since": "2024-03-11",
+    "notes": "Prefers email contact. No open disputes."
+  },
+  {
+    "customer_id": "CUST-002",
+    "name": "Daniel Okafor",
+    "email": "daniel.okafor@example.com",
+    "tier": "standard",
+    "member_since": "2025-07-02",
+    "notes": "Two prior refunds in the last 12 months."
+  },
+  {
+    "customer_id": "CUST-003",
+    "name": "Mei Lin",
+    "email": "mei.lin@example.com",
+    "tier": "plus",
+    "member_since": "2023-11-19",
+    "notes": "Business buyer, invoices to mei@lin-studio.example."
+  },
+  {
+    "customer_id": "CUST-004",
+    "name": "Tomas Berger",
+    "email": "tomas.berger@example.com",
+    "tier": "standard",
+    "member_since": "2026-01-30",
+    "notes": "New customer, one escalated ticket in October."
+  }
+]

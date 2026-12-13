@@ -1,0 +1,180 @@
+[
+  {
+    "id": "KB-SHIP-01",
+    "title": "Where is my order? Tracking and delivery status",
+    "tags": [
+      "tracking",
+      "shipping",
+      "delivery",
+      "order status",
+      "late",
+      "where is my order",
+      "not arrived"
+    ],
+    "body": "Every shipped order has a carrier tracking number, shown in your order details and in the dispatch email. Domestic deliveries take 3 to 6 business days and tracking usually updates within 24 hours of dispatch. If tracking has not moved for 72 hours, your parcel counts as delayed and we can open a trace with the carrier for you. Orders still marked processing have not left the warehouse yet, so they do not have a tracking number.",
+    "agent_note": "Raise a carrier trace after 72 hours without a scan. Never promise a delivery date beyond the carrier ETA."
+  },
+  {
+    "id": "KB-SHIP-02",
+    "title": "Delivery timeframes and shipping regions",
+    "tags": [
+      "shipping",
+      "timeframe",
+      "eta",
+      "delivery estimate",
+      "region"
+    ],
+    "body": "Standard delivery takes 3 to 6 business days domestically and 7 to 12 business days internationally. Express takes 1 to 2 business days. Deliveries run Monday to Saturday, excluding public holidays. The estimated delivery date at checkout is a target, not a guarantee.",
+    "agent_note": "If the ETA has passed by more than 2 business days, offer a carrier trace."
+  },
+  {
+    "id": "KB-RET-01",
+    "title": "Returns and refunds policy",
+    "tags": [
+      "refund",
+      "return",
+      "money back",
+      "30 days",
+      "policy",
+      "return window"
+    ],
+    "body": "Unopened items can be returned for a full refund within 30 days of delivery. Opened items can be returned within 15 days of delivery and carry a 10 percent restocking fee. Gift cards, digital downloads and final-sale items are not refundable. Refunds go back to the original payment method and appear 5 to 7 business days after approval.",
+    "agent_note": "Every refund is irreversible and needs human approval before it is issued, whatever the amount."
+  },
+  {
+    "id": "KB-RET-02",
+    "title": "Damaged, defective or wrong items",
+    "tags": [
+      "damaged",
+      "broken",
+      "defective",
+      "wrong item",
+      "replacement",
+      "faulty"
+    ],
+    "body": "If an item arrives damaged, defective, or is not what you ordered, it is refundable in full regardless of the return window. Send us a photo of the damage and the packaging and we will arrange a replacement or a refund. You do not need to ship a defective item back before the replacement is approved.",
+    "agent_note": "Full refund or replacement, no restocking fee. Ask for the photo before approving."
+  },
+  {
+    "id": "KB-BILL-01",
+    "title": "Duplicate charges and pending authorizations",
+    "tags": [
+      "charged twice",
+      "double charge",
+      "duplicate charge",
+      "billing",
+      "authorization",
+      "invoice",
+      "overcharged"
+    ],
+    "body": "A second line on your card statement is usually a temporary authorization hold, not a second charge, and it drops off within 3 to 5 business days without any action. A real duplicate charge has two settled entries with different transaction ids; when that happens the duplicate is credited back to the original card. Invoice totals that do not match what you paid are reviewed by our billing team.",
+    "agent_note": "Check the payment ledger for two settled entries before staging a credit. Authorization holds are not refundable because nothing was captured."
+  },
+  {
+    "id": "KB-BILL-02",
+    "title": "When a refund shows up on your statement",
+    "tags": [
+      "refund timing",
+      "statement",
+      "pending refund",
+      "5 to 7 days"
+    ],
+    "body": "Approved refunds are sent to the payment processor immediately and usually appear on your statement within 5 to 7 business days. Your bank controls the final posting date. If a refund has not appeared after 10 business days, we can send you the processor reference id for a bank trace.",
+    "agent_note": "Quote the refund id from the refund record when the customer asks for a reference."
+  },
+  {
+    "id": "KB-ACC-01",
+    "title": "Reset your password or unlock your account",
+    "tags": [
+      "password",
+      "login",
+      "log in",
+      "locked out",
+      "reset",
+      "verification code",
+      "2fa",
+      "account access"
+    ],
+    "body": "On the sign-in page choose Forgot password and we will email you a reset link, valid for 30 minutes. If the email does not arrive, check your spam folder and make sure you are using the address on the account. An account locked after five failed attempts unlocks itself after 15 minutes.",
+    "agent_note": "Never move an account to a new email or phone, and never read out a verification code. Identity changes need the identity verification queue."
+  },
+  {
+    "id": "KB-PROD-01",
+    "title": "AeroBrew 300 descaling and maintenance",
+    "tags": [
+      "descale",
+      "descaling",
+      "cleaning",
+      "maintenance",
+      "blinking light",
+      "aerobrew",
+      "orange light"
+    ],
+    "body": "Descale the AeroBrew 300 every 2 months, or every 6 weeks if your water is hard. Fill the reservoir with 500 ml of water and one descaling sachet, run the descale program from the settings menu, then rinse with two full tanks of clean water. A blinking orange light means the descale counter has expired: after descaling, hold the brew and steam buttons for 5 seconds to reset it.",
+    "agent_note": "Consumables such as filters and descaler are not covered by warranty."
+  },
+  {
+    "id": "KB-PROD-02",
+    "title": "Device compatibility: Pulse Watch and NovaBuds",
+    "tags": [
+      "compatible",
+      "compatibility",
+      "iphone",
+      "android",
+      "ios",
+      "bluetooth",
+      "pair",
+      "watch",
+      "earbuds",
+      "novabuds",
+      "pulse watch"
+    ],
+    "body": "The Pulse Watch pairs with iPhone on iOS 16 or later and with Android 11 or later over Bluetooth 5.2. NovaBuds Pro work with the same phones plus any device that supports the standard A2DP audio profile, including laptops and handheld consoles. Two devices can be paired at once and audio follows the most recent one. Firmware updates need the companion app.",
+    "agent_note": "If the customer's device is outside these versions, say so plainly rather than promising it will work."
+  },
+  {
+    "id": "KB-PROD-03",
+    "title": "Warranty coverage",
+    "tags": [
+      "warranty",
+      "guarantee",
+      "repair",
+      "12 months",
+      "coverage"
+    ],
+    "body": "Hardware carries a 12-month warranty from delivery covering manufacturing defects. Consumables, accidental damage and normal wear are not covered. A claim needs the order number and a description of the fault, and approved claims are repaired or replaced at no cost. The warranty is separate from the 30-day return window.",
+    "agent_note": "Warranty claims go to the hardware queue with the order number and fault description."
+  },
+  {
+    "id": "KB-APP-01",
+    "title": "The companion app keeps disconnecting over Bluetooth",
+    "tags": [
+      "app",
+      "disconnect",
+      "disconnecting",
+      "bluetooth",
+      "reconnect",
+      "troubleshooting",
+      "crashes",
+      "pairing",
+      "pair",
+      "won't pair",
+      "error"
+    ],
+    "body": "If the app keeps dropping the connection: update the app and the device firmware, remove the device from your phone's Bluetooth settings, forget it in the app, then pair again from inside the app rather than from the phone settings. On Android, turn off battery optimisation for the app. If it still drops every few minutes, we will collect your app version and phone model and pass the case to the hardware team, because it may be a radio fault.",
+    "agent_note": "Repeated drops after these steps indicate a hardware fault; escalate with app version and phone model."
+  },
+  {
+    "id": "KB-CANCEL-01",
+    "title": "Cancelling an order before it ships",
+    "tags": [
+      "cancel",
+      "cancellation",
+      "cancel order",
+      "before shipping",
+      "processing"
+    ],
+    "body": "Orders can be cancelled free of charge within 12 hours of being placed, while they are still processing. Once an order has shipped it cannot be cancelled, but it can be returned under the returns policy after delivery.",
+    "agent_note": "Cancellations are irreversible: a human approves them before the warehouse is notified."
+  }
+]

@@ -1,0 +1,281 @@
+[
+  {
+    "order_id": "ORD-1001",
+    "customer_id": "CUST-001",
+    "email": "priya.nair@example.com",
+    "status": "delivered",
+    "placed_at": "2026-12-05T10:12:00+00:00",
+    "delivered_at": "2026-12-08T14:20:00+00:00",
+    "carrier": "BlueDart",
+    "tracking_number": "BD-88213004",
+    "currency": "USD",
+    "total": 249.0,
+    "opened": true,
+    "items": [
+      {
+        "sku": "AB300",
+        "name": "AeroBrew 300 coffee machine",
+        "category": "home_appliance",
+        "quantity": 1,
+        "unit_price": 249.0
+      }
+    ],
+    "refunds": []
+  },
+  {
+    "order_id": "ORD-1002",
+    "customer_id": "CUST-001",
+    "email": "priya.nair@example.com",
+    "status": "delivered",
+    "placed_at": "2026-12-05T10:12:00+00:00",
+    "delivered_at": "2026-12-08T14:20:00+00:00",
+    "carrier": "BlueDart",
+    "tracking_number": "BD-88213005",
+    "currency": "USD",
+    "total": 18.5,
+    "opened": false,
+    "items": [
+      {
+        "sku": "AB-FILTER-100",
+        "name": "AeroBrew paper filter pack (100)",
+        "category": "consumable",
+        "quantity": 1,
+        "unit_price": 18.5
+      }
+    ],
+    "refunds": []
+  },
+  {
+    "order_id": "ORD-1003",
+    "customer_id": "CUST-001",
+    "email": "priya.nair@example.com",
+    "status": "in_transit",
+    "placed_at": "2026-12-11T09:15:00+00:00",
+    "delivered_at": null,
+    "eta": "2026-12-16",
+    "carrier": "BlueDart",
+    "tracking_number": "BD-88215512",
+    "currency": "USD",
+    "total": 24.0,
+    "opened": false,
+    "items": [
+      {
+        "sku": "AB-DESCALE",
+        "name": "AeroBrew descaling kit",
+        "category": "consumable",
+        "quantity": 1,
+        "unit_price": 24.0
+      }
+    ],
+    "refunds": []
+  },
+  {
+    "order_id": "ORD-1004",
+    "customer_id": "CUST-002",
+    "email": "daniel.okafor@example.com",
+    "status": "delivered",
+    "placed_at": "2026-10-29T16:40:00+00:00",
+    "delivered_at": "2026-11-02T11:05:00+00:00",
+    "carrier": "Delhivery",
+    "tracking_number": "DL-55102933",
+    "currency": "USD",
+    "total": 159.0,
+    "opened": true,
+    "items": [
+      {
+        "sku": "NBP-01",
+        "name": "NovaBuds Pro wireless earbuds",
+        "category": "electronics",
+        "quantity": 1,
+        "unit_price": 159.0
+      }
+    ],
+    "refunds": []
+  },
+  {
+    "order_id": "ORD-1005",
+    "customer_id": "CUST-002",
+    "email": "daniel.okafor@example.com",
+    "status": "delivered",
+    "placed_at": "2026-12-02T08:00:00+00:00",
+    "delivered_at": "2026-12-05T12:30:00+00:00",
+    "carrier": "Delhivery",
+    "tracking_number": "DL-55104412",
+    "currency": "USD",
+    "total": 12.0,
+    "opened": true,
+    "items": [
+      {
+        "sku": "NBP-TIPS",
+        "name": "NovaBuds Pro replacement ear tips",
+        "category": "accessory",
+        "quantity": 1,
+        "unit_price": 12.0
+      }
+    ],
+    "refunds": []
+  },
+  {
+    "order_id": "ORD-1006",
+    "customer_id": "CUST-002",
+    "email": "daniel.okafor@example.com",
+    "status": "delivered",
+    "placed_at": "2026-11-30T15:00:00+00:00",
+    "delivered_at": "2026-12-01T09:00:00+00:00",
+    "carrier": "Email",
+    "tracking_number": null,
+    "currency": "USD",
+    "total": 50.0,
+    "opened": false,
+    "items": [
+      {
+        "sku": "GC-50",
+        "name": "Store gift card 50 USD",
+        "category": "gift_card",
+        "quantity": 1,
+        "unit_price": 50.0
+      }
+    ],
+    "refunds": []
+  },
+  {
+    "order_id": "ORD-1007",
+    "customer_id": "CUST-003",
+    "email": "mei.lin@example.com",
+    "status": "delivered",
+    "placed_at": "2026-11-27T06:20:00+00:00",
+    "delivered_at": "2026-12-02T10:15:00+00:00",
+    "carrier": "BlueDart",
+    "tracking_number": "BD-88217788",
+    "currency": "USD",
+    "total": 89.0,
+    "opened": true,
+    "items": [
+      {
+        "sku": "LDL-01",
+        "name": "LumenDesk LED lamp",
+        "category": "lighting",
+        "quantity": 1,
+        "unit_price": 89.0
+      }
+    ],
+    "refunds": []
+  },
+  {
+    "order_id": "ORD-1008",
+    "customer_id": "CUST-003",
+    "email": "mei.lin@example.com",
+    "status": "processing",
+    "placed_at": "2026-12-12T09:00:00+00:00",
+    "delivered_at": null,
+    "eta": "2026-12-18",
+    "carrier": null,
+    "tracking_number": null,
+    "currency": "USD",
+    "total": 178.0,
+    "opened": false,
+    "items": [
+      {
+        "sku": "LDL-01",
+        "name": "LumenDesk LED lamp",
+        "category": "lighting",
+        "quantity": 2,
+        "unit_price": 89.0
+      }
+    ],
+    "refunds": []
+  },
+  {
+    "order_id": "ORD-1009",
+    "customer_id": "CUST-003",
+    "email": "mei.lin@example.com",
+    "status": "delivered",
+    "placed_at": "2026-12-07T05:45:00+00:00",
+    "delivered_at": "2026-12-10T13:40:00+00:00",
+    "carrier": "BlueDart",
+    "tracking_number": "BD-88219002",
+    "currency": "USD",
+    "total": 229.0,
+    "opened": true,
+    "items": [
+      {
+        "sku": "PW-42",
+        "name": "Pulse Watch 42mm",
+        "category": "wearable",
+        "quantity": 1,
+        "unit_price": 229.0
+      }
+    ],
+    "refunds": []
+  },
+  {
+    "order_id": "ORD-1010",
+    "customer_id": "CUST-004",
+    "email": "tomas.berger@example.com",
+    "status": "delivered",
+    "placed_at": "2026-11-24T18:05:00+00:00",
+    "delivered_at": "2026-11-28T14:00:00+00:00",
+    "carrier": "Delhivery",
+    "tracking_number": "DL-55108811",
+    "currency": "USD",
+    "total": 249.0,
+    "opened": false,
+    "items": [
+      {
+        "sku": "AB300",
+        "name": "AeroBrew 300 coffee machine",
+        "category": "home_appliance",
+        "quantity": 1,
+        "unit_price": 249.0
+      }
+    ],
+    "refunds": []
+  },
+  {
+    "order_id": "ORD-1011",
+    "customer_id": "CUST-004",
+    "email": "tomas.berger@example.com",
+    "status": "delivered",
+    "placed_at": "2026-12-09T07:30:00+00:00",
+    "delivered_at": "2026-12-09T07:31:00+00:00",
+    "carrier": "Email",
+    "tracking_number": null,
+    "currency": "USD",
+    "total": 9.99,
+    "opened": true,
+    "items": [
+      {
+        "sku": "DL-RECIPE",
+        "name": "Coffee recipe pack (digital download)",
+        "category": "digital_download",
+        "quantity": 1,
+        "unit_price": 9.99
+      }
+    ],
+    "refunds": []
+  },
+  {
+    "order_id": "ORD-1012",
+    "customer_id": "CUST-004",
+    "email": "tomas.berger@example.com",
+    "status": "processing",
+    "placed_at": "2026-12-13T01:00:00+00:00",
+    "delivered_at": null,
+    "eta": "2026-12-17",
+    "carrier": null,
+    "tracking_number": null,
+    "currency": "USD",
+    "total": 134.0,
+    "opened": false,
+    "items": [
+      {
+        "sku": "TRB-22",
+        "name": "TrailRunner 22L backpack",
+        "category": "outdoor",
+        "quantity": 1,
+        "unit_price": 134.0
+      }
+    ],
+    "refunds": []
+  }
+]

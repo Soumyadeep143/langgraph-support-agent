@@ -1,0 +1,13 @@
+{
+  "version": "2026.11",
+  "currency": "USD",
+  "refund_window_days": 30,
+  "opened_item_window_days": 15,
+  "restocking_fee_pct": 10,
+  "cancellation_window_hours": 12,
+  "non_refundable_categories": ["gift_card", "digital_download", "final_sale"],
+  "defective_always_refundable": true,
+  "approval_threshold_usd": 0,
+  "human_approval_required": true,
+  "notes": "Every refund, credit or cancellation is irreversible and must be approved by a human agent before it is executed. approval_threshold_usd is 0, so no action is ever auto-approved."
+}
