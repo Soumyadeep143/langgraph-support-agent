@@ -46,15 +46,19 @@ from contextlib import asynccontextmanager
 from typing import Any, Literal
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, Response
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
-from . import __version__, accounts, audit, cases, escalations
+from . import __version__, accounts, audit, cases, escalations, ratelimit
 from .config import (
     approval_sla_minutes,
     demo_open_approvals,
     demo_token,
     now,
     operators,
+    rate_limit_enabled,
+    rate_limit_reads_per_minute,
+    rate_limit_writes_per_minute,
     refund_provider_configured,
     settings_summary,
     tool_mode,
@@ -106,6 +110,74 @@ SECURITY_HEADERS = {
     "Referrer-Policy": "no-referrer",
     "Strict-Transport-Security": "max-age=63072000; includeSubDomains",
 }
+
+
+# Paths that are never counted: a liveness probe that gets throttled makes the
+# service look dead, which is the opposite of what a limiter is for.
+RATE_LIMIT_EXEMPT = frozenset({"/health"})
+
+
+def _client_identity(request: Request) -> str | None:
+    """A signed-in operator, if this request carries one."""
+    bearer = (request.headers.get("Authorization") or "").strip()
+    if bearer.lower().startswith("bearer "):
+        session = accounts.read_session(bearer[7:].strip())
+        if session:
+            return str(session["sub"])
+    return None
+
+
+@app.middleware("http")
+async def rate_limit(
+    request: Request, call_next: Callable[[Request], Awaitable[Response]]
+) -> Response:
+    """Refuse a client that has spent its budget, and say how long to wait.
+
+    Two budgets: reading is cheap and gets a generous window, changing state is
+    the expensive one. An exempt path is a probe, not a client.
+    """
+    if not rate_limit_enabled() or request.url.path in RATE_LIMIT_EXEMPT:
+        return await call_next(request)
+
+    forwarded = (request.headers.get("X-Forwarded-For") or "").split(",")[0].strip()
+    ip = forwarded or (request.client.host if request.client else None)
+    key = ratelimit.client_key(ip, _client_identity(request))
+    kind = ratelimit.kind_for(request.method)
+    limit = (
+        rate_limit_writes_per_minute() if kind == "write" else rate_limit_reads_per_minute()
+    )
+    try:
+        ratelimit.check(key, kind=kind, limit=limit)
+    except ratelimit.RateLimited as exc:
+        retry_after = int(exc.retry_after) + 1
+        log.warning(
+            "http.rate_limited",
+            extra={
+                "event": "http.rate_limited",
+                "method": request.method,
+                "path": request.url.path,
+                "kind": kind,
+                "limit": exc.limit,
+                "retry_after_seconds": retry_after,
+            },
+        )
+        return JSONResponse(
+            status_code=429,
+            headers={"Retry-After": str(retry_after)},
+            content={
+                "detail": {
+                    "code": "rate_limited",
+                    "message": (
+                        f"Too many {kind} requests: this deployment allows {exc.limit} per "
+                        f"minute per client. Wait {retry_after} seconds and retry."
+                    ),
+                    "limit": exc.limit,
+                    "kind": kind,
+                    "retry_after_seconds": retry_after,
+                }
+            },
+        )
+    return await call_next(request)
 
 
 @app.middleware("http")
@@ -433,6 +505,15 @@ def config() -> dict[str, Any]:
         "operator_roles": sorted({entry.get("role", "viewer") for entry in operators().values()}),
         "demo_open_approvals": demo_open_approvals(),
         "accounts_enabled": accounts.accounts_enabled(),
+        "rate_limit": {
+            "enabled": rate_limit_enabled(),
+            "reads_per_minute": rate_limit_reads_per_minute(),
+            "writes_per_minute": rate_limit_writes_per_minute(),
+            "scope": (
+                "in process, per client address or signed-in operator; resets on restart, "
+                "and a second worker would keep its own counters"
+            ),
+        },
         "mutating_routes": [
             "POST /tickets",
             "POST /tickets/{thread_id}/approval",

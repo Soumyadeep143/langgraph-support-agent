@@ -24,14 +24,17 @@ import pytest  # noqa: E402
 @pytest.fixture(autouse=True)
 def clean_state() -> Iterator[None]:
     """Fresh fixtures, customer memory and agent for every test."""
+    from support_agent import ratelimit
     from support_agent.memory import reset_customer_memory
     from support_agent.service import reset_agent
     from support_agent.tools.store import reset_store
 
+    ratelimit.reset()
     reset_store()
     reset_customer_memory()
     reset_agent()
     yield
+    ratelimit.reset()
     reset_store()
     reset_customer_memory()
     reset_agent()

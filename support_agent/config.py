@@ -165,6 +165,33 @@ def build_commit() -> str | None:
     return value[:12] or None
 
 
+def rate_limit_enabled() -> bool:
+    """Whether the in-process rate limit runs. On unless explicitly turned off."""
+    raw = (os.environ.get("SUPPORT_AGENT_RATE_LIMIT") or "on").strip().lower()
+    return raw not in {"off", "0", "false", "no", "disabled"}
+
+
+def _positive_int(name: str, default: int) -> int:
+    raw = (os.environ.get(name) or "").strip()
+    if not raw:
+        return default
+    try:
+        value = int(raw)
+    except ValueError:
+        return default
+    return value if value > 0 else default
+
+
+def rate_limit_reads_per_minute() -> int:
+    """Budget for reading. Generous: a console polling a few routes must fit."""
+    return _positive_int("SUPPORT_AGENT_RATE_LIMIT_READS", 240)
+
+
+def rate_limit_writes_per_minute() -> int:
+    """Budget for the routes that change state, which are the expensive ones."""
+    return _positive_int("SUPPORT_AGENT_RATE_LIMIT_WRITES", 60)
+
+
 def settings_summary() -> dict[str, Any]:
     settings = llm_settings()
     return {
@@ -175,6 +202,9 @@ def settings_summary() -> dict[str, Any]:
         "data_dir": str(data_dir()),
         "state_dir": str(state_dir()),
         "demo_token_required": bool(demo_token()),
+        "rate_limit_enabled": rate_limit_enabled(),
+        "rate_limit_reads_per_minute": rate_limit_reads_per_minute(),
+        "rate_limit_writes_per_minute": rate_limit_writes_per_minute(),
         "commit": build_commit(),
     }
 

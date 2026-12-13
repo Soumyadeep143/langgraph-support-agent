@@ -259,10 +259,11 @@ export default function System({ health, refreshHealth }) {
             </p>
           </div>
           <div className="limit-row">
-            <strong>There is no rate limiting.</strong>
+            <strong>The rate limit counts inside one process, not at the edge.</strong>
             <p>
-              Nothing stops a script from sending thousands of tickets or hammering the approval route. On a free instance
-              that also means one visitor can keep the service awake. Rate limiting belongs at the edge and is not built.
+              A sliding window per client refuses a burst with a 429 and a Retry-After header: {health?.rate_limit_reads_per_minute ?? 240} reads and {health?.rate_limit_writes_per_minute ?? 60} writes per minute, counted separately. It is real and it is tested, but it lives in this instance: it resets on restart, and a
+              second worker would keep its own counters. Edge protection in front of the service is still the right place
+              for this, and it is not built.
             </p>
           </div>
           <div className="limit-row">

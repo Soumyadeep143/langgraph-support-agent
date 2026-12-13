@@ -33,3 +33,20 @@ This agent can move money, so the interesting failure modes are:
   payment ledger.
 - SQLite is a single-writer checkpointer, so the service is designed for one process.
 - Stub mode is deterministic and rule-based; it is not a security control.
+
+
+## Rate limiting
+
+`support_agent/ratelimit.py` is a sliding-window limiter per client, enforced by
+middleware on every route except `/health`. Reads get 240 per minute per client,
+the routes that change state get 60, both configurable
+(`SUPPORT_AGENT_RATE_LIMIT_READS`, `SUPPORT_AGENT_RATE_LIMIT_WRITES`, or
+`SUPPORT_AGENT_RATE_LIMIT=off`). A refused request gets `429` with a `Retry-After`
+header and a body naming the limit and the wait. The client key is the signed-in
+operator when there is one, otherwise the address, taking the first
+`X-Forwarded-For` hop behind the platform proxy.
+
+What it is not: distributed. Counters live in the process, so they reset on
+restart and a second worker would keep its own. Edge protection in front of the
+service is still the right place for this and is not built. The System page says
+so, in those words.

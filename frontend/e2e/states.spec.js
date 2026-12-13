@@ -96,7 +96,10 @@ test('the system page states the four gaps in plain language', async ({ page }) 
   for (const phrase of [
     /decision record lives on the container's disk/i,
     /serialised by a lock inside one process/i,
-    /no rate limiting/i,
+    // The gap changed shape: the limiter exists now, and what remains true is
+    // that it counts inside one process instead of at the edge.
+    /counts inside one process, not at the edge/i,
+    /429 and a Retry-After header/i,
     /no accounts, roles or per-operator identity/i,
   ]) {
     await expect(page.getByText(phrase)).toBeVisible()

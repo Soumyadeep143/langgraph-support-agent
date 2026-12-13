@@ -136,3 +136,14 @@ Measured on 14 December 2026 against a local API with the stub provider.
   configured) and, on mobile, one refund-pool exhaustion.
 - New `frontend/e2e/inbox.spec.js` asserts each case-layer action twice: once on
   the screen and once through the API, so a green run means the record changed.
+
+## Rate limiting
+
+`tests/test_ratelimit.py` proves both halves: a burst of writes gets `429` with a
+`Retry-After` header and no thread is created, and an ordinary operator (10 writes
+and 60 reads) never meets the limiter. Also covered: reads and writes have
+separate budgets, two clients behind different addresses do not spend each
+other's, `/health` is never throttled, the window refills, the limiter can be
+turned off, and `/config` and `/health` publish the limits.
+
+220 backend tests pass at 90.50% coverage, mypy and ruff clean.
