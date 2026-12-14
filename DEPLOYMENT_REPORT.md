@@ -197,3 +197,41 @@ apply `.vercelignore`; the CLI applies it at upload. So a shrinking local file c
 would prove nothing. That is why the evidence here is a pattern scan of the artifact
 rather than a count of mapped files, and why this project - which has no function and
 no `filePathMap` at all - needed no `.vercelignore` in the first place.
+
+### The scan, after the bundler finding
+
+`vercel build` packages files; the bundler inlines variables. On this project every
+`VITE_`-prefixed variable is compiled into the JavaScript a browser downloads, so a
+credential there would never appear in a filename list. Two checks were added for it:
+
+1. every build-time-public variable (`VITE_`, `REACT_APP_`, `NEXT_PUBLIC_`) in the
+   repository's env files is checked for a secret-shaped name or value;
+2. the shipped bundle itself is scanned for value shapes: Google, OpenAI, Anthropic,
+   GitHub, Slack, AWS, JWTs, private-key blocks, Supabase service_role strings,
+   Postgres URIs and Vercel OIDC tokens.
+
+Current result:
+
+```
+files: 22 (22 scanned as text, 851787 bytes)
+env-shaped files in the artifact: 0
+serverless functions: no
+filePathMap in any config.json: no
+build-time-public variables holding a secret shape: 0
+credential-shaped values: 0
+PASS
+```
+
+The console reads exactly one build-time value, `import.meta.env.VITE_API_BASE_URL`,
+which is a URL; every secret it needs at runtime comes from `GET /config`.
+
+**And the control was proved by failing it.** `--prove` copies the artifact, plants a
+fake Google key in a bundled JavaScript file and requires the scan to fail:
+
+```
+planted a fake Google key in assets/rolldown-runtime-Dl_DZoUm.js
+credential-shaped values: 1
+  google_api_key in assets/rolldown-runtime-Dl_DZoUm.js
+FAIL: a credential-shaped value would reach a browser
+PROVE PASSED: the scanner failed on the planted credential
+```
