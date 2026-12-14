@@ -73,6 +73,9 @@ export default function Approvals({ onOpenTicket, onNewTicket }) {
           />
           {queue.loading && !queue.data ? (
             <div className="card-body" aria-busy="true">
+              <p className="tiny faint" style={{ marginBottom: 10 }}>
+                Reading what is waiting from the service…
+              </p>
               <SkeletonRows rows={4} height={20} />
             </div>
           ) : !rows.length ? (

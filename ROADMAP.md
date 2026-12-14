@@ -33,3 +33,15 @@ Ordered by what the product needs next, not by what is interesting to build.
 - Storing customer message text in the audit log.
 - Retrying an irreversible tool.
 - Presenting a simulated refund as money that moved.
+
+## P2, with the reasoning rather than the gap
+
+| Item | Status | Why |
+| --- | --- | --- |
+| SLA monitoring | done | approval age, overdue flag and the SLA target on every queue row |
+| Escalation policies | done | a hand-off route, a record, an audit row, and the thread stays parked |
+| Configurable workflow definitions | deferred, on purpose | a rewrite of a fixed ten-node graph into a loaded definition. It touches the approval gate, the checkpoint state shape and every test, and produces nothing a visitor can see. Highest regression risk in the project; it should not land on top of unverified commits |
+| Integration with ticketing platforms | BLOCKED | needs credentials for a real platform. Built against a sandbox it would be a demo dressed as an integration, which the directive's own warning forbids |
+| Integration with refund or payment providers | BLOCKED | same, and the money claim is the one this project must never fake: a refund is represented as successful only when a real provider confirms it |
+| Webhook support | BLOCKED | needs a public receiver with a stable URL and a signing secret. There is nowhere for a provider to call, and a webhook nobody can reach is untestable |
+| Team-level analytics | started | cases by owner, per-owner waiting/resolved/overdue, decisions by operator, tool outcomes. There is no teams object, so it is labelled "cases by owner" rather than inventing one to make a label true |

@@ -553,6 +553,7 @@ def test_a_store_with_no_database_declines_the_reused_connection(
 ) -> None:
     """The store must not invent a connection it cannot open."""
     import psycopg
+
     from support_agent.persistence import PostgresDecisionStore
 
     monkeypatch.setenv("SUPPORT_AGENT_DATABASE_URL", "postgresql://nobody@127.0.0.1:1/none")

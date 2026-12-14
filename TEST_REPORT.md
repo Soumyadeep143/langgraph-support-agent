@@ -176,3 +176,22 @@ store outage still leaves the environment's accounts working, the public list ca
 no secret, and every change lands in the audit log.
 
 242 backend tests pass at 90.27%, mypy and ruff clean.
+
+## Live performance, measured against the deployed API
+
+These are wall-clock times from the deployed Render API on 14 December 2026, not
+local timings. They are recorded because the local suite could not have found any
+of them: every test passes against a local API on the same box.
+
+| Endpoint | Before | After | What the time was |
+| --- | --- | --- | --- |
+| `GET /tickets` | 35.1s | 1.7s | a state read per thread, then every checkpoint row, then four connections per request |
+| `GET /metrics` | 37.1s | 6.0s | the same listing, plus the audit read |
+| `GET /queue/approvals` | over 35s | 4.4s | the same listing |
+| `GET /tickets/{id}` | 2.7s plus two more requests | 1.4s | four sequential reads, now one request with four concurrent reads |
+| `GET /health` | 0.10s | 0.10s | no database: this is the floor the instance itself sets |
+
+Four defects, each found by loading the live page rather than by a test:
+per-thread state reads, a full checkpoint-table walk, four connections per request,
+and three requests where one would do. `/health` now reports `queue_source`, so a
+future fallback to the slow path is visible instead of guessed at.

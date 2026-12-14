@@ -107,8 +107,10 @@ export default function Queue({ onOpenTicket, onNewTicket, notify, operator, can
           title="Threads"
           subtitle={
             inbox.loading && !inbox.data
-              ? 'Loading…'
-              : `${inbox.data?.matched ?? rows.length} match${(inbox.data?.matched ?? rows.length) === 1 ? '' : 'es'} · ${facets?.total ?? rows.length} in the queue`
+              ? `Reading the queue…${waited ? ` ${waited}s` : ''}`
+              : inbox.loading
+                ? `Refreshing · ${facets?.total ?? rows.length} in the queue`
+                : `${inbox.data?.matched ?? rows.length} match${(inbox.data?.matched ?? rows.length) === 1 ? '' : 'es'} · ${facets?.total ?? rows.length} in the queue`
           }
           icon="queue"
           actions={
@@ -226,8 +228,11 @@ export default function Queue({ onOpenTicket, onNewTicket, notify, operator, can
           </div>
         ) : !inbox.data ? (
           <div className="card-body" aria-busy="true">
+            {/* Say what is being read and how long it has been, because a bare
+                skeleton cannot be told apart from a page that has died. */}
             <p className="tiny faint" style={{ marginBottom: 10 }}>
-              Reading the service…
+              Reading the queue from the service… {waited > 0 ? `${waited}s` : ''}
+              {waited >= 8 ? ' It is slow right now; this usually means the API is busy rather than broken.' : ''}
             </p>
             <SkeletonRows rows={5} height={18} />
           </div>

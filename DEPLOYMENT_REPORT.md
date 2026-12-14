@@ -124,3 +124,20 @@ reached, so a silent fallback is visible rather than guessed at.
   either, so a zero hook count proves nothing. Deployment by Vercel API was used
   earlier in the night and is now stopped, because that path is quota-gated
   separately from git.
+
+## Release log, 14 December 2026
+
+The console build landed at `b963743` (bundle `index-Bpor05RT.js`, stylesheet
+`style-BXh--CYX.css`) after the account build rate limit cleared a slot. The API
+deploys on every push and is current.
+
+Verification of that live build found the console's queue reads taking 35 seconds.
+Four fixes followed, each measured against the live API rather than locally, and
+each recorded in TEST_REPORT.md with before and after numbers. Nothing was claimed
+as working that was not loaded in a browser: the inbox was verified live, the
+approvals view and ticket page were not, because they were still loading.
+
+**Verification trap, recorded because it nearly produced a wrong answer.** A
+CSS-only change leaves the JS bundle hash identical, so checking the JS filename
+looks exactly like a deploy that did not land. When the change is styling, verify
+from the stylesheet hash and the rule inside the served CSS.
