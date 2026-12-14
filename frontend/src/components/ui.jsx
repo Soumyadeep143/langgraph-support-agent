@@ -78,7 +78,11 @@ export function CardHeader({ title, subtitle, actions, icon, id }) {
 /* --------------------------------------------------------------------- kpi */
 export function Kpi({ label: kpiLabel, value, foot, tone = '', icon, loading = false }) {
   const numeric = typeof value === 'number' && Number.isFinite(value)
-  const shown = useCountUp(numeric ? value : 0)
+  // A count-up from zero is a nice touch on a refresh and a trap on first load: a
+  // screenshot taken mid-animation showed 6 where the page said 10, which reads as
+  // the summary disagreeing with the table. The first number a reader sees is the
+  // number, not an animation towards it.
+  const shown = useCountUp(numeric ? value : 0, { durationMs: loading ? 0 : 620 })
   return (
     <div className={`kpi ${tone ? `kpi-${tone}` : ''}`.trim()}>
       <span className="kpi-label">

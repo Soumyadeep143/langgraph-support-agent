@@ -47,7 +47,13 @@ export default function Approvals({ onOpenTicket, onNewTicket }) {
         <Kpi
           label="Longest wait"
           value={rows[0] ? compactAge(rows[0].pending_since) : '–'}
-          foot={rows[0] ? rows[0].thread_id : 'nothing waiting'}
+          foot={
+            !queue.data
+              ? 'reading the queue'
+              : rows[0]
+                ? rows[0].thread_id
+                : 'nothing waiting'
+          }
           icon="gate"
           loading={queue.loading && !queue.data}
         />
