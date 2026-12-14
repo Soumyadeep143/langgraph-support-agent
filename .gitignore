@@ -28,3 +28,9 @@ var/
 .DS_Store
 .idea/
 .vscode/
+
+# vercel link writes .vercel/ and a root .env.local holding a VERCEL_OIDC_TOKEN;
+# vercel pull writes .vercel/.env.production.local. Neither belongs in git.
+.vercel/
+.env.local
+.env*.local
