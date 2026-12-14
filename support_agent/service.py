@@ -497,15 +497,32 @@ class SupportAgent:
             messages = list(values.get("messages") or [])
             history = []
             for message in messages:
+                # Two shapes: LangChain message objects from an in-process
+                # checkpointer, and plain dicts from a database that stores the
+                # state as JSON. Reading only the first made every row on the live
+                # queue say "no message recorded".
+                role: str | None = None
+                content: Any = ""
                 if isinstance(message, HumanMessage):
-                    history.append({"role": "customer", "content": message.content})
+                    role, content = "customer", message.content
                 elif isinstance(message, AIMessage):
-                    history.append({"role": "agent", "content": message.content})
+                    role, content = "agent", message.content
+                elif isinstance(message, dict):
+                    kind = str(message.get("type") or message.get("role") or "").lower()
+                    if kind in {"human", "user", "customer"}:
+                        role = "customer"
+                    elif kind in {"ai", "assistant", "agent"}:
+                        role = "agent"
+                    content = message.get("content") or ""
+                if role:
+                    history.append({"role": role, "content": content})
             last = history[-1] if history else {"role": "", "content": ""}
             last_customer = next(
                 (turn for turn in reversed(history) if turn.get("role") == "customer"), None
             )
-            parked = bool(values.get("requires_approval")) and not approval
+            parked = (values.get("status") == "awaiting_approval") or (
+                bool(values.get("pending_action")) and not approval and not values.get("status")
+            )
             thread_status = values.get("status") or ("awaiting_approval" if parked else "")
             # The gate stamps this into state, so the queue reads it from the row it
             # already has. A thread parked before that field existed falls back to

@@ -569,3 +569,42 @@ def test_a_store_with_no_database_declines_the_reused_connection(
     # which is what lets decision_store() fall back to files.
     with pytest.raises(psycopg.OperationalError):
         store._reused()
+
+
+def test_queue_rows_read_messages_stored_as_json(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A database stores the state as JSON, so the message is a dict, not an object.
+
+    Reading only LangChain objects made every row on the live queue say "No message
+    recorded" while the same code passed locally.
+    """
+    from support_agent.service import SupportAgent
+
+    class JsonCheckpointer:
+        def list(self, _config: Any = None) -> list[Any]:
+            values = {
+                "status": "resolved",
+                "intent": "order_status",
+                "turn": 1,
+                "messages": [
+                    {"type": "human", "content": "Where is my order ORD-1001?"},
+                    {"type": "ai", "content": "It is on the way."},
+                ],
+                "tool_calls": [{"name": "order_lookup", "ok": True, "attempts": 1}],
+                "approval_requested_at": "2026-12-13T10:00:00+05:30",
+            }
+
+            class Tuple:
+                config = {"configurable": {"thread_id": "json-1"}}
+                checkpoint = {"ts": "2026-12-13T10:00:00+00:00", "channel_values": values}
+
+            return [Tuple()]
+
+    agent = SupportAgent.__new__(SupportAgent)
+    agent.checkpointer = JsonCheckpointer()
+    monkeypatch.setenv("SUPPORT_AGENT_DATABASE_URL", "")
+    rows = agent.list_threads(limit=5)
+    assert rows[0]["customer_message"] == "Where is my order ORD-1001?"
+    assert rows[0]["last_message"] == "It is on the way."
+    # A resolved thread is not waiting, even though it once required approval.
+    assert rows[0]["overdue"] is False
+    assert rows[0]["pending_age_seconds"] is None
