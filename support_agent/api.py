@@ -73,7 +73,13 @@ from .graph import graph_spec
 from .logging import REQUEST_ID_HEADER, get_logger, get_request_id, set_request_id
 from .memory import checkpointer_info, close_checkpointer
 from .persistence import decision_store, store_info
-from .service import NoPendingApproval, SupportAgent, _age_seconds, get_agent
+from .service import (
+    NoPendingApproval,
+    SupportAgent,
+    _age_seconds,
+    get_agent,
+    queue_source,
+)
 from .tools import ALL_TOOLS, TOOL_KIND, TOOL_SOURCE
 
 log = get_logger()
@@ -580,6 +586,7 @@ def health() -> dict[str, Any]:
         "tools_kind": tool_mode(),
         "tool_mode": tool_mode(),
         "refund_provider_configured": refund_provider_configured(),
+        **queue_source(),
     }
 
 

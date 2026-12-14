@@ -33,6 +33,10 @@ log = get_logger()
 # are serialised here, so the second one sees that nothing is pending and gets a
 # 409 instead of resuming the graph a second time. The registry itself is guarded
 # so two threads cannot create the same lock twice.
+# Why the queue's fast path declined, if it did. /health reports it, because a
+# silent fallback is a slow queue nobody can explain.
+_FAST_PATH: dict[str, str] = {}
+
 _THREAD_LOCKS: dict[str, threading.Lock] = {}
 _THREAD_LOCKS_GUARD = threading.Lock()
 
@@ -410,6 +414,7 @@ class SupportAgent:
 
         url = database_url()
         if not url:
+            _FAST_PATH["error"] = "no database configured"
             return None
         try:
             import psycopg
@@ -430,11 +435,13 @@ class SupportAgent:
                     """
                 ).fetchall()
         except Exception as exc:  # noqa: BLE001 - the generic listing is the fallback
+            _FAST_PATH["error"] = f"{type(exc).__name__}: {exc}"[:300]
             log.warning(
                 "queue.fast_path_unavailable",
                 extra={"event": "queue.fast_path_unavailable", "error": str(exc)[:200]},
             )
             return None
+        _FAST_PATH.pop("error", None)
         newest: dict[str, tuple[str, dict[str, Any]]] = {}
         for thread_id, values, ts in rows:
             if not thread_id:
@@ -570,3 +577,11 @@ def reset_agent(agent: SupportAgent | None = None) -> SupportAgent:
     global _default_agent
     _default_agent = agent or SupportAgent()
     return _default_agent
+
+
+def queue_source() -> dict[str, Any]:
+    """Which path the queue listing uses, and why if it is the slow one."""
+    return {
+        "queue_source": "postgres-distinct" if not _FAST_PATH.get("error") else "checkpointer-listing",
+        "queue_fast_path_error": _FAST_PATH.get("error"),
+    }
