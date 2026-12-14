@@ -394,80 +394,94 @@ class SupportAgent:
     def list_threads(self, limit: int = 50, status: str | None = None) -> list[dict[str, Any]]:
         """Threads the checkpointer knows about, newest first.
 
-        The checkpointer keeps one checkpoint per graph step, so this walks it
-        and keeps the first (newest) checkpoint per thread id, then reads each
-        thread's live state. ``status`` filters on the same values the API
-        reports, so the console's queue and its filters come from real state.
+        Built from the checkpoint rows themselves rather than from a state read per
+        thread. The checkpointer already returns each thread's channel values with
+        the row, and against a hosted checkpointer a state read is a network round
+        trip: twenty-nine of them in sequence took thirty-five seconds, which is
+        not a queue a person can use. One listing, no per-thread reads.
+
+        ``pending_since`` is the time the last checkpoint was written, which for a
+        parked thread is the moment the interrupt was recorded.
         """
         limit = max(1, min(int(limit or 50), 200))
-        newest: dict[str, str] = {}
+        newest: dict[str, tuple[str, dict[str, Any]]] = {}
         for checkpoint_tuple in self.checkpointer.list(None):
             config = getattr(checkpoint_tuple, "config", None) or {}
             thread_id = (config.get("configurable") or {}).get("thread_id")
             if not thread_id or thread_id in newest:
                 continue
             checkpoint = getattr(checkpoint_tuple, "checkpoint", None) or {}
-            newest[thread_id] = str(checkpoint.get("ts") or "")
-            # One row per thread is all the queue needs. Walking the whole
-            # checkpoint table to find them is what made a queue read take half a
-            # minute against a hosted checkpointer.
+            values = dict(checkpoint.get("channel_values") or {})
+            newest[thread_id] = (str(checkpoint.get("ts") or ""), values)
             if len(newest) >= limit:
                 break
 
-        # Read the operational layer once rather than once per thread: on a
-        # queue of 200 rows that is two reads instead of 400.
         from . import cases as case_store
+        from . import escalations as escalation_store
 
         case_map = case_store.all_cases()
+        escalation_map = escalation_store.all_rows()
         comment_counts: dict[str, int] = {}
         for comment in decision_store().read_comments(limit=1000):
             key = comment.get("thread_id") or ""
             comment_counts[key] = comment_counts.get(key, 0) + 1
 
-        # Each thread's summary is one round trip to the checkpointer, and a
-        # hosted checkpointer answers them one at a time in sequence. Reading them
-        # in a small pool turns a 30-second queue read into a few seconds without
-        # changing a single field.
-        from concurrent.futures import ThreadPoolExecutor
+        # Only a parked thread needs the interrupt's own timestamp, because that is
+        # what the SLA is measured from. Those reads are pooled; the rest of the
+        # queue costs nothing beyond the single listing.
+        parked_threads = [
+            thread_id
+            for thread_id, (_, values) in newest.items()
+            if values.get("requires_approval") and not values.get("approval")
+        ]
+        requested: dict[str, str | None] = {}
+        if parked_threads:
+            from concurrent.futures import ThreadPoolExecutor
 
-        summaries: dict[str, dict[str, Any]] = {}
-        if newest:
             with ThreadPoolExecutor(max_workers=8) as pool:
-                for thread_id, summary in zip(
-                    newest, pool.map(self.state_summary, list(newest)), strict=True
-                ):
-                    summaries[thread_id] = summary
+                payloads = list(pool.map(self.pending, parked_threads))
+            for thread_id, payload in zip(parked_threads, payloads, strict=True):
+                requested[thread_id] = (payload or {}).get("requested_at")
 
         rows: list[dict[str, Any]] = []
-        for thread_id, updated_at in newest.items():
-            summary = summaries.get(thread_id) or {"found": False}
-            if not summary.get("found"):
+        for thread_id, (updated_at, values) in newest.items():
+            if not values:
                 continue
-            history = summary.get("history") or []
+            pending = values.get("pending_action") or {}
+            approval = values.get("approval") or {}
+            tool_calls = list(values.get("tool_calls") or [])
+            messages = list(values.get("messages") or [])
+            history = []
+            for message in messages:
+                if isinstance(message, HumanMessage):
+                    history.append({"role": "customer", "content": message.content})
+                elif isinstance(message, AIMessage):
+                    history.append({"role": "agent", "content": message.content})
             last = history[-1] if history else {"role": "", "content": ""}
             last_customer = next(
                 (turn for turn in reversed(history) if turn.get("role") == "customer"), None
             )
-            pending = summary.get("pending_action") or {}
-            approval = summary.get("approval") or {}
-            tool_calls = summary.get("tool_calls") or []
+            parked = bool(values.get("requires_approval")) and not approval
+            thread_status = values.get("status") or ("awaiting_approval" if parked else "")
+            pending_since = requested.get(thread_id)
+            age = _age_seconds(pending_since) if parked else None
             case = case_map.get(thread_id) or {}
-            priority, priority_source = case_store.effective_priority(case, summary.get("urgency"))
+            priority, priority_source = case_store.effective_priority(case, values.get("urgency"))
             rows.append(
                 {
                     "thread_id": thread_id,
-                    "status": summary.get("status") or "unknown",
-                    "intent": summary.get("intent") or "",
-                    "urgency": summary.get("urgency"),
-                    "turn": summary.get("turn"),
-                    "order_id": summary.get("order_id"),
-                    "customer_id": summary.get("customer_id"),
+                    "status": thread_status,
+                    "intent": values.get("intent") or "",
+                    "urgency": values.get("urgency"),
+                    "turn": values.get("turn"),
+                    "order_id": values.get("order_id"),
+                    "customer_id": values.get("customer_id"),
                     "updated_at": updated_at,
                     "turns": len(history) // 2 or (1 if history else 0),
                     "last_role": last.get("role") or "",
                     "last_message": str(last.get("content") or "")[:280],
                     "customer_message": str((last_customer or {}).get("content") or "")[:280],
-                    "tools_called": summary.get("tools_called") or [],
+                    "tools_called": [call.get("name") for call in tool_calls],
                     "tool_failures": sum(1 for call in tool_calls if call.get("ok") is False),
                     "tool_retries": sum(1 for call in tool_calls if call.get("retried")),
                     "tool_outcomes": [
@@ -488,11 +502,11 @@ class SupportAgent:
                     "pending_amount": pending.get("amount"),
                     "pending_currency": pending.get("currency"),
                     "pending_order_id": pending.get("order_id"),
-                    "pending_since": summary.get("pending_requested_at"),
-                    "pending_age_seconds": summary.get("pending_age_seconds"),
-                    "overdue": summary.get("pending_overdue"),
+                    "pending_since": pending_since if parked else None,
+                    "pending_age_seconds": age,
+                    "overdue": bool(age is not None and age > approval_sla_minutes() * 60),
                     "approval_decision": approval.get("decision"),
-                    "escalated": bool(summary.get("escalation")),
+                    "escalated": thread_id in escalation_map,
                 }
             )
         if status:
