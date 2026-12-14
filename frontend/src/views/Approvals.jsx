@@ -134,10 +134,15 @@ export default function Approvals({ onOpenTicket, onNewTicket }) {
                         </div>
                       </td>
                       <td>
-                        <Badge tone="gate">{row.pending_type ? row.pending_type.replace(/_/g, ' ') : 'action'}</Badge>
+                        <Badge tone="gate">
+                          {row.pending_type ? row.pending_type.replace(/_/g, ' ') : 'not in the row'}
+                        </Badge>
                         {row.pending_order_id ? <span className="tiny mono"> {row.pending_order_id}</span> : null}
                       </td>
-                      <td className="num mono">{money(row.pending_amount, row.pending_currency)}</td>
+                      <td className="num mono">
+                        {/* A missing amount is not zero: say so rather than print one. */}
+                        {row.pending_amount == null ? '—' : money(row.pending_amount, row.pending_currency)}
+                      </td>
                       <td>
                         <div className="stack" style={{ gap: 2 }}>
                           <span>{compactAge(row.pending_since)}</span>

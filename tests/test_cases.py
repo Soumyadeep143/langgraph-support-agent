@@ -680,3 +680,32 @@ def test_queue_rows_use_the_turn_when_the_message_list_is_not_in_the_row(
     assert row["last_message"].startswith("This action is staged")
     assert row["status"] == "awaiting_approval"
     assert row["pending_amount"] == 89.0
+
+
+def test_a_parked_row_recovers_its_action_from_the_interrupt(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A thread parked before pending_action was in state still shows its action."""
+    from support_agent.service import SupportAgent
+
+    class LegacyCheckpointer:
+        def list(self, _config: Any = None) -> list[Any]:
+            values = {"status": "awaiting_approval", "turn": 1, "ticket": "refund please"}
+
+            class Tuple:
+                config = {"configurable": {"thread_id": "legacy-1"}}
+                checkpoint = {"ts": "2026-12-13T10:00:00+00:00", "channel_values": values}
+
+            return [Tuple()]
+
+    agent = SupportAgent.__new__(SupportAgent)
+    agent.checkpointer = LegacyCheckpointer()
+    agent.pending = lambda thread_id: {  # type: ignore[method-assign]
+        "action": {"type": "refund", "amount": 89.0, "currency": "USD", "order_id": "ORD-1007"},
+        "requested_at": "2026-12-13T10:00:00+05:30",
+    }
+    monkeypatch.setenv("SUPPORT_AGENT_DATABASE_URL", "")
+    row = agent.list_threads(limit=5)[0]
+    assert row["pending_type"] == "refund"
+    assert row["pending_amount"] == 89.0
+    assert row["pending_order_id"] == "ORD-1007"

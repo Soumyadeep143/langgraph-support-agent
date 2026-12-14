@@ -487,11 +487,31 @@ class SupportAgent:
             key = comment.get("thread_id") or ""
             comment_counts[key] = comment_counts.get(key, 0) + 1
 
+        # A thread parked before the gate started writing pending_action into state
+        # has it only in the interrupt payload. Those rows would otherwise show an
+        # unknown action and a zero amount, so the interrupt is read for just those,
+        # pooled, and only for the threads in this page.
+        missing_action = [
+            thread_id
+            for thread_id, (_, values) in newest.items()
+            if values.get("status") == "awaiting_approval" and not values.get("pending_action")
+        ]
+        recovered: dict[str, dict[str, Any]] = {}
+        if missing_action:
+            from concurrent.futures import ThreadPoolExecutor
+
+            with ThreadPoolExecutor(max_workers=8) as pool:
+                payloads = list(pool.map(self.pending, missing_action))
+            for thread_id, payload in zip(missing_action, payloads, strict=True):
+                action = (payload or {}).get("action")
+                if isinstance(action, dict):
+                    recovered[thread_id] = action
+
         rows: list[dict[str, Any]] = []
         for thread_id, (updated_at, values) in newest.items():
             if not values:
                 continue
-            pending = values.get("pending_action") or {}
+            pending = values.get("pending_action") or recovered.get(thread_id) or {}
             approval = values.get("approval") or {}
             tool_calls = list(values.get("tool_calls") or [])
             messages = list(values.get("messages") or [])
