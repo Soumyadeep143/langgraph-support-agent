@@ -1,5 +1,7 @@
 import { expect, test } from '@playwright/test'
 
+import { write } from './support.js'
+
 // Unreachable, slow and empty must look like three different things.
 //
 // A stranger who opens this on a sleeping free instance used to get skeletons
@@ -112,15 +114,22 @@ test('the system page states the four gaps in plain language', async ({ page }) 
 test('the approval panel says the demo token is not access control', async ({ page, request }) => {
   const threadId = `t-e2e-perm-${Date.now().toString(36)}`
   const config = await (await request.get('/api/config')).json()
+  let staged = false
   for (const order of ['ORD-1007', 'ORD-1009', 'ORD-1006', 'ORD-1001', 'ORD-1005', 'ORD-1011']) {
     const turn = await (
-      await request.post('/api/tickets', {
+      await write(request, 'post', '/api/tickets', {
         data: { message: `I want a refund for ${order}, the item arrived damaged.`, thread_id: threadId },
         headers: { 'X-Demo-Token': config.demo_token },
       })
     ).json()
-    if (turn.status === 'awaiting_approval') break
+    if (turn.status === 'awaiting_approval') {
+      staged = true
+      break
+    }
   }
+  // Refunds are one per order and the API keeps that state, so a second project
+  // in the same run can find the whole pool spent. Say so instead of failing.
+  test.skip(!staged, 'every order in the refund pool has already been refunded on this API')
 
   await page.goto(`/#/tickets/${threadId}`)
   await expect(page.getByText(/not access control/i)).toBeVisible()
@@ -134,15 +143,22 @@ test('with accounts enabled, approving needs a signed-in operator', async ({ pag
   test.skip(!config.accounts_enabled, 'this API has no accounts configured')
 
   const threadId = `t-e2e-auth-${Date.now().toString(36)}`
+  let staged = false
   for (const order of ['ORD-1007', 'ORD-1009', 'ORD-1006', 'ORD-1001', 'ORD-1005', 'ORD-1011']) {
     const turn = await (
-      await request.post('/api/tickets', {
+      await write(request, 'post', '/api/tickets', {
         data: { message: `I want a refund for ${order}, the item arrived damaged.`, thread_id: threadId },
         headers: { 'X-Demo-Token': config.demo_token },
       })
     ).json()
-    if (turn.status === 'awaiting_approval') break
+    if (turn.status === 'awaiting_approval') {
+      staged = true
+      break
+    }
   }
+  // Refunds are one per order and the API keeps that state, so a second project
+  // in the same run can find the whole pool spent. Say so instead of failing.
+  test.skip(!staged, 'every order in the refund pool has already been refunded on this API')
 
   await page.goto(`/#/tickets/${threadId}`)
   // The decision buttons are inert until an operator signs in.
@@ -162,15 +178,22 @@ test('a viewer session leaves the decision buttons inert and the thread parked',
   test.skip(!config.accounts_enabled, 'this API has no accounts configured')
 
   const threadId = `t-e2e-viewer-${Date.now().toString(36)}`
+  let staged = false
   for (const order of ['ORD-1007', 'ORD-1009', 'ORD-1006', 'ORD-1001', 'ORD-1005', 'ORD-1011']) {
     const turn = await (
-      await request.post('/api/tickets', {
+      await write(request, 'post', '/api/tickets', {
         data: { message: `I want a refund for ${order}, the item arrived damaged.`, thread_id: threadId },
         headers: { 'X-Demo-Token': config.demo_token },
       })
     ).json()
-    if (turn.status === 'awaiting_approval') break
+    if (turn.status === 'awaiting_approval') {
+      staged = true
+      break
+    }
   }
+  // Refunds are one per order and the API keeps that state, so a second project
+  // in the same run can find the whole pool spent. Say so instead of failing.
+  test.skip(!staged, 'every order in the refund pool has already been refunded on this API')
 
   await page.goto(`/#/tickets/${threadId}`)
   await page.getByLabel('Operator email').fill(process.env.E2E_VIEWER_EMAIL || 'watch@example.com')

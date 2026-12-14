@@ -189,7 +189,7 @@ docker compose up --build          # http://localhost:8000/health
 docker build -t support-agent .    # multi-stage, slim base, non-root user
 ```
 
-Optional: copy `.env.example` to `.env` to set a provider key. `make test`, `make eval`, `make lint`, `make chat`, `make api` wrap the common commands.
+Optional: copy `.env.example` to `.env` to set a provider key. `make test`, `make eval`, `make lint`, `make chat`, `make api` wrap the common commands, and `make ready` runs every gate the project declares on the artifact it builds.
 
 Useful flags: `ticket --json` prints the whole turn (intent, tool calls, tool results, pending action, reply). `run_evals.py --markdown` regenerates the table below, `--json` emits machine-readable results, `--strict` exits non-zero if a case fails.
 
@@ -381,7 +381,7 @@ was issued, and confirms a second approval returns 409. Six checks, all passing.
 - **SQLite is single-writer.** Fine for the CLI and one uvicorn worker. Several workers need a shared saver (Postgres) before concurrent writes to one thread are safe, which is why the Dockerfile pins one worker.
 - **Triage thresholds are tuned to this catalogue.** Adding intents means adding cases to `evals/cases.jsonl` first. The rule scorer is a fallback, not a classifier to scale.
 - **Python 3.12 and the Docker image are untested here.** Everything in this repo was built and run on Python 3.10. The Dockerfile targets 3.12 and was not built in this environment, so treat the image as unverified until the first real `docker build` runs.
-- **No CI pipeline yet.** The repo ships every check a pipeline would run (ruff, mypy strict, pytest with a coverage floor, the eval suite, the smoke test) behind `make` targets and pre-commit, but the workflow file is not committed.
+- **No CI pipeline yet.** The repo ships every check a pipeline would run behind `make` targets, `make ready` and pre-commit (ruff, mypy strict over the declared scope, pytest with a coverage floor, the artifact scan and its proof, the console suite against the built artifact), but the workflow file is not committed: a personal access token without the `workflow` scope cannot push it.
 - **The reply text is templated in stub mode.** Grounded in tool results and citing articles, but not a model. Set a key to see model-written replies over the same facts.
 - **Next features, in order of value:** a real ledger integration for credits, moving the audit log and escalation store off the container disk and into Postgres, real role separation behind accounts (today the demo token is public and labelled as such), per-tenant policy files, and a replay tool that reruns a stored thread against a new graph version.
 

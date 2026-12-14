@@ -1,5 +1,7 @@
 import { expect, test } from '@playwright/test'
 
+import { write } from './support.js'
+
 /**
  * The multi-case inbox: filters that run on the service, assignment, comments,
  * the approval queue and the operational numbers.
@@ -18,7 +20,7 @@ function stamp() {
 }
 
 async function seed(request, message, threadId) {
-  const response = await request.post(`${API}/tickets`, {
+  const response = await write(request, 'post', `${API}/tickets`, {
     headers: { 'X-Demo-Token': TOKEN },
     data: { message, thread_id: threadId },
   })
@@ -177,7 +179,7 @@ test.describe('admin accounts', () => {
 
     // Sign in the way the console does: the session the API issues, stored where
     // the console reads it. The System page has no sign-in form of its own.
-    const session = await request.post('/api/auth/login', {
+    const session = await write(request, 'post', '/api/auth/login', {
       data: {
         email: process.env.E2E_ADMIN_EMAIL || 'root@example.com',
         password: process.env.E2E_ADMIN_PASSWORD || 'root-pass-1',
@@ -210,7 +212,7 @@ test.describe('admin accounts', () => {
 
     // The last admin cannot be removed. The API is the guarantee, so the test
     // asks the API: the panel's disabled button is a convenience on top of it.
-    const refused = await request.delete('/api/admin/accounts/root@example.com', {
+    const refused = await write(request, 'delete', '/api/admin/accounts/root@example.com', {
       // Both gates: the demo token every mutating route needs, and the session.
       headers: { 'X-Demo-Token': TOKEN, Authorization: `Bearer ${await adminToken(request)}` },
     })
@@ -220,7 +222,7 @@ test.describe('admin accounts', () => {
 })
 
 async function adminToken(request) {
-  const response = await request.post('/api/auth/login', {
+  const response = await write(request, 'post', '/api/auth/login', {
     data: {
       email: process.env.E2E_ADMIN_EMAIL || 'root@example.com',
       password: process.env.E2E_ADMIN_PASSWORD || 'root-pass-1',

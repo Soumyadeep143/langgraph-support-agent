@@ -1,5 +1,7 @@
 import { expect, test } from '@playwright/test'
 
+import { write } from './support.js'
+
 // End-to-end coverage for the console. These tests talk to a real API: the
 // tickets they create are real graph runs and the approvals they press resume
 // real LangGraph threads. Nothing here stubs the backend.
@@ -15,19 +17,15 @@ async function demoHeaders(request) {
 
 async function seedTicket(request, message, threadId) {
   const headers = await demoHeaders(request)
-  // The Render service is on a free instance and sleeps when idle, so the
-  // first call after a quiet spell can come back 502/503 through the proxy
-  // while it wakes. That is a real condition to wait out, not a pass.
-  for (let attempt = 1; attempt <= 3; attempt += 1) {
-    const response = await request.post('/api/tickets', { data: { message, thread_id: threadId }, headers })
-    if ([502, 503, 504].includes(response.status()) && attempt < 3) {
-      await new Promise((resolve) => setTimeout(resolve, 5000))
-      continue
-    }
-    expect(response.ok(), await response.text()).toBeTruthy()
-    return response.json()
-  }
-  throw new Error('the API never woke up')
+  // A free instance that idled comes back 502/503 through its proxy, and a run
+  // that writes faster than 60 a minute gets a 429 with the wait in the body.
+  // support.js waits both out; a write that never lands fails here.
+  const response = await write(request, 'post', '/api/tickets', {
+    data: { message, thread_id: threadId },
+    headers,
+  })
+  expect(response.ok(), await response.text()).toBeTruthy()
+  return response.json()
 }
 
 // Refunds are one-per-order and the production API keeps its state, so the

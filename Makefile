@@ -1,4 +1,4 @@
-.PHONY: install test coverage lint typecheck eval demo api chat smoke precommit docker clean
+.PHONY: install test coverage lint typecheck eval demo api chat smoke ready precommit docker clean
 
 install:
 	pip install -r requirements-dev.txt
@@ -32,6 +32,13 @@ chat:
 
 smoke:
 	python scripts/smoke.py
+
+# Every gate this project declares, over the scope it declares, in release order:
+# ruff check and format, mypy strict, pytest with the coverage floor, the frontend
+# build, the artifact scan plus its proof, and the console suite against the built
+# artifact. Prints HEAD, the artifact hashes and one row per step.
+ready:
+	python scripts/ready.py
 
 precommit:
 	pre-commit run --all-files
