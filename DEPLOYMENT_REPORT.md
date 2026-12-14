@@ -141,3 +141,27 @@ approvals view and ticket page were not, because they were still loading.
 CSS-only change leaves the JS bundle hash identical, so checking the JS filename
 looks exactly like a deploy that did not land. When the change is styling, verify
 from the stylesheet hash and the rule inside the served CSS.
+
+## What the deploy actually packages, measured
+
+The console is a static build. `vercel pull --yes --environment=production` followed
+by `vercel build --prod` from `frontend/` produced, on 14 December 2026:
+
+- `.vercel/output/static`: **22 files**, all of them `index.html`, `favicon.svg` and
+  hashed assets under `assets/` (JavaScript, CSS, fonts). Zero `.env` files, zero
+  Python, zero test files.
+- `.vercel/output/config.json`: `overrides: 0`, `routes: 6`, no `filePathMap` entry
+  of any kind. `.vercel/output/diagnostics/deploy-manifest.json`: **0** occurrences
+  of `filePathMap`.
+- No `.vercel/output/functions` directory: the build produces no serverless
+  function.
+
+So this project is **not** affected by the function-packaging finding that bit
+another project, where a function's `filePathMap` listed 1,636 repository files
+including env templates. There is no function to package, and the artifact is the
+`dist/` output alone.
+
+A `.vercelignore` is therefore not needed for secret exclusion here, and adding one
+would imply a packaging step that does not exist. The one place a secret could still
+reach a visitor is the frontend bundle itself, which is why the API base URL is the
+only value the console reads at build time and why the CSP forbids inline script.
