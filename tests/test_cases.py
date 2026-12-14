@@ -464,6 +464,29 @@ def test_a_comment_over_the_limit_is_refused_before_it_is_stored() -> None:
     assert str(cases.MAX_COMMENT_CHARS) in str(excinfo.value)
 
 
+def test_a_cleared_field_reaches_the_database_instead_of_being_ignored() -> None:
+    """The Postgres upsert must tell "not supplied" from "cleared".
+
+    COALESCE(EXCLUDED.assignee, cases.assignee) reads as tidy and silently keeps
+    the old assignee, so releasing a case answered 200 and changed nothing. Only
+    the database store had the bug, which is why the file-store tests passed.
+    """
+    from support_agent.persistence import CASE_TABLE, _case_conflict_set
+
+    both = _case_conflict_set(True, True)
+    assert "assignee = EXCLUDED.assignee" in both
+    assert "priority = EXCLUDED.priority" in both
+    assert "COALESCE" not in both
+
+    assignee_only = _case_conflict_set(True, False)
+    assert "assignee = EXCLUDED.assignee" in assignee_only
+    assert f"priority = {CASE_TABLE}.priority" in assignee_only
+
+    priority_only = _case_conflict_set(False, True)
+    assert f"assignee = {CASE_TABLE}.assignee" in priority_only
+    assert "priority = EXCLUDED.priority" in priority_only
+
+
 def test_a_damaged_comment_file_reads_as_empty_rather_than_failing(tmp_path: Path) -> None:
     from support_agent.persistence import FileDecisionStore
 

@@ -84,15 +84,18 @@ test.describe('multi-case inbox', () => {
     await scope.getByRole('button', { name: /assign to me/i }).click()
     await expect(scope.getByText(DEMO_OPERATOR, { exact: false })).toBeVisible({ timeout: 15000 })
 
-    const stored = await request.get(`${API}/tickets/${threadId}`)
-    expect(stored.ok()).toBeTruthy()
-    expect((await stored.json()).case.assignee).toBe(DEMO_OPERATOR)
+    // Wait for the write to land before reading it. The page paints the new
+    // assignee as soon as the response arrives, but against a deployed API the
+    // read can still race the write, and a read that wins proves nothing.
+    const assignee = async () =>
+      (await (await request.get(`${API}/tickets/${threadId}`)).json()).case.assignee
+    await expect.poll(assignee, { timeout: 15000 }).toBe(DEMO_OPERATOR)
 
-    // Releasing puts it back in the pool, which the API confirms too.
+    // Releasing puts it back in the pool, which the API confirms too. The control
+    // only exists once the page knows the case is assigned, so wait for it.
+    await expect(scope.getByRole('button', { name: /release/i })).toBeVisible({ timeout: 15000 })
     await scope.getByRole('button', { name: /release/i }).click()
-    await expect
-      .poll(async () => (await (await request.get(`${API}/tickets/${threadId}`)).json()).case.assignee)
-      .toBe(null)
+    await expect.poll(assignee, { timeout: 20000 }).toBe(null)
   })
 
   test('priority set on a case is stored, and a derived one says so', async ({ page, request }) => {
@@ -121,9 +124,18 @@ test.describe('multi-case inbox', () => {
     await page.getByRole('button', { name: /save comment/i }).click()
     await expect(page.getByText(body)).toBeVisible({ timeout: 20000 })
 
-    const stored = await request.get(`${API}/tickets/${threadId}/comments`)
-    const rows = (await stored.json()).comments
-    expect(rows.map((row) => row.body)).toContain(body)
+    // The text can appear before the write is committed, so poll the API rather
+    // than reading once: a single read that loses the race reports a lost write.
+    await expect
+      .poll(
+        async () => {
+          const stored = await request.get(`${API}/tickets/${threadId}/comments`)
+          const rows = (await stored.json()).comments
+          return rows.map((row) => row.body)
+        },
+        { timeout: 20000 },
+      )
+      .toContain(body)
   })
 
   test('the approval queue lists what is waiting, with the amount staged', async ({ page, request }) => {

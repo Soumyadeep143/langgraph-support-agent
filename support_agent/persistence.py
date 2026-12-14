@@ -39,6 +39,24 @@ def _now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="milliseconds")
 
 
+def _case_conflict_set(has_assignee: bool, has_priority: bool) -> str:
+    """The ON CONFLICT clause for a case row, built from the fields that came in.
+
+    A field that was not supplied keeps its old value. A field that was supplied
+    takes the new one, including an explicit NULL, which is how unassigning is
+    expressed. COALESCE looked like the tidy way to do both and cannot: it cannot
+    tell "not supplied" from "cleared", so releasing a case silently kept the
+    assignee and the API answered 200. The file store never had the bug, so it
+    only appeared against Postgres.
+    """
+    assignee = "EXCLUDED.assignee" if has_assignee else f"{CASE_TABLE}.assignee"
+    priority = "EXCLUDED.priority" if has_priority else f"{CASE_TABLE}.priority"
+    return (
+        f"assignee = {assignee}, priority = {priority}, "
+        "updated_at = EXCLUDED.updated_at, updated_by = EXCLUDED.updated_by"
+    )
+
+
 class DecisionStore(Protocol):
     kind: str
 
@@ -458,10 +476,7 @@ class PostgresDecisionStore:
                 INSERT INTO {CASE_TABLE} (thread_id, assignee, priority, updated_at, updated_by)
                 VALUES (%s, %s, %s, %s, %s)
                 ON CONFLICT (thread_id) DO UPDATE SET
-                    assignee = COALESCE(EXCLUDED.assignee, {CASE_TABLE}.assignee),
-                    priority = COALESCE(EXCLUDED.priority, {CASE_TABLE}.priority),
-                    updated_at = EXCLUDED.updated_at,
-                    updated_by = EXCLUDED.updated_by
+                    {_case_conflict_set("assignee" in fields, "priority" in fields)}
                 """,
                 (thread_id, fields.get("assignee"), fields.get("priority"), at, by),
             )
