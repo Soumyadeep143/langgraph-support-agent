@@ -45,7 +45,16 @@ ENV_FILE_GLOBS = ("**/.env", "**/.env.*", "**/*.env")
 # around the match is the same filter that swallows a true positive: a project
 # planted two real-shaped keys next to the word "fake" and its 70-character window
 # skipped both and reported PASS.
-PLACEHOLDER_MARKERS = ("example", "placeholder", "your-", "your_", "xxxx", "<", "redacted", "sample")
+PLACEHOLDER_MARKERS = (
+    "example",
+    "placeholder",
+    "your-",
+    "your_",
+    "xxxx",
+    "<",
+    "redacted",
+    "sample",
+)
 PLACEHOLDER_WINDOW = 20
 
 TEXT_SUFFIXES = {".js", ".mjs", ".css", ".html", ".json", ".svg", ".txt", ".map", ".woff2"}
@@ -134,13 +143,15 @@ def scan(root: Path, repo: Path) -> int:
     print(f"files: {len(files)} ({len(text_files)} scanned as text, {total_bytes} bytes)")
     print(f"env-shaped files in the artifact: {len(env_shaped)}")
     print(f"serverless functions: {'yes' if functions.is_dir() else 'no'}")
-    print(f"filePathMap in any config.json: {'yes' if any('filePathMap' in p.read_text(errors='ignore') for p in file_path_maps) else 'no'}")
+    print(
+        f"filePathMap in any config.json: {'yes' if any('filePathMap' in p.read_text(errors='ignore') for p in file_path_maps) else 'no'}"
+    )
     print(f"build-time-public variables holding a secret shape: {len(public_problems)}")
     for where, name in public_problems[:20]:
         print(f"  {name} in {where}")
     print(f"credential-shaped values: {len(findings)}")
-    for path, name in findings[:20]:
-        print(f"  {name} in {path}")
+    for location, name in findings[:20]:
+        print(f"  {name} in {location}")
     if findings or public_problems:
         print("FAIL: a credential-shaped value would reach a browser")
         return 1
@@ -162,18 +173,29 @@ def prove(repo: Path) -> int:
     import tempfile
 
     alphabet = string.ascii_letters + string.digits
-    body = lambda n: "".join(secrets.choice(alphabet) for _ in range(n))  # noqa: E731
+
+    def body(n: int) -> str:
+        return "".join(secrets.choice(alphabet) for _ in range(n))
+
     plants = {
         "google_api_key": "AIza" + body(35),
         "openai_key": "sk-proj-" + body(40),
         "anthropic_key": "sk-ant-api03-" + body(40),
         "github_token": "ghp_" + body(36),
         "slack_token": "xoxb-" + body(12) + "-" + body(12),
-        "aws_access_key": "AKIA" + "".join(secrets.choice(string.ascii_uppercase) for _ in range(16)),
+        "aws_access_key": "AKIA"
+        + "".join(secrets.choice(string.ascii_uppercase) for _ in range(16)),
         "jwt": "eyJ" + body(12) + "." + body(12) + "." + body(12),
         "private_key": "-----BEGIN RSA PRIVATE KEY-----",
         "postgres_url_with_password": "postgresql://app:" + body(18) + "@db.internal:5432/app",
-        "supabase_service_role": "service_role = \"" + "eyJ" + body(14) + "." + body(14) + "." + body(14) + "\"",
+        "supabase_service_role": 'service_role = "'
+        + "eyJ"
+        + body(14)
+        + "."
+        + body(14)
+        + "."
+        + body(14)
+        + '"',
         "vercel_oidc": "VERCEL_OIDC_TOKEN",
     }
 
@@ -195,7 +217,7 @@ def prove(repo: Path) -> int:
         adjacent = "AIza" + body(35)
         far = "AIza" + body(35)
         window_cases = [
-            f'// example: {adjacent}',
+            f"// example: {adjacent}",
             f'const pad = "example__________________________"; const k = "{far}";',
         ]
         payload = "\n".join(
@@ -227,7 +249,9 @@ def prove(repo: Path) -> int:
             if not found:
                 missing.append(name)
     if missing:
-        print(f"PROVE FAILED: {len(missing)} pattern(s) did not match a real-shaped key: {', '.join(missing)}")
+        print(
+            f"PROVE FAILED: {len(missing)} pattern(s) did not match a real-shaped key: {', '.join(missing)}"
+        )
         return 1
     print("PROVE PASSED: every planted key was reported by pattern name")
     return 0
@@ -236,7 +260,9 @@ def prove(repo: Path) -> int:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--path", default=None, help="artifact directory to scan")
-    parser.add_argument("--prove", action="store_true", help="plant a fake key and require a failure")
+    parser.add_argument(
+        "--prove", action="store_true", help="plant a fake key and require a failure"
+    )
     args = parser.parse_args(argv)
     repo = Path(__file__).resolve().parent.parent
     if args.prove:

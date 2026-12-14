@@ -155,9 +155,7 @@ async def rate_limit(
     ip = forwarded or (request.client.host if request.client else None)
     key = ratelimit.client_key(ip, _client_identity(request))
     kind = ratelimit.kind_for(request.method)
-    limit = (
-        rate_limit_writes_per_minute() if kind == "write" else rate_limit_reads_per_minute()
-    )
+    limit = rate_limit_writes_per_minute() if kind == "write" else rate_limit_reads_per_minute()
     try:
         ratelimit.check(key, kind=kind, limit=limit)
     except ratelimit.RateLimited as exc:
@@ -488,9 +486,7 @@ def auth_me(request: Request) -> dict[str, Any]:
 
 
 def _account_error(exc: accounts.AccountError) -> HTTPException:
-    return HTTPException(
-        status_code=exc.status, detail={"code": exc.code, "message": str(exc)}
-    )
+    return HTTPException(status_code=exc.status, detail={"code": exc.code, "message": str(exc)})
 
 
 @app.get("/admin/accounts")
@@ -1072,9 +1068,7 @@ def update_case(thread_id: str, payload: CaseIn, request: Request) -> dict[str, 
 
 
 @app.get("/tickets/{thread_id}/comments")
-def list_comments(
-    thread_id: str, limit: int = Query(default=100, ge=1, le=500)
-) -> dict[str, Any]:
+def list_comments(thread_id: str, limit: int = Query(default=100, ge=1, le=500)) -> dict[str, Any]:
     """The human side of a case, newest first."""
     rows = cases.comments(thread_id, limit=limit)
     return {"count": len(rows), "comments": rows, "thread_id": thread_id}
@@ -1101,9 +1095,7 @@ def add_comment(thread_id: str, payload: CommentIn, request: Request) -> dict[st
 
 
 @app.get("/tickets/{thread_id}/history")
-def ticket_history(
-    thread_id: str, limit: int = Query(default=100, ge=1, le=500)
-) -> dict[str, Any]:
+def ticket_history(thread_id: str, limit: int = Query(default=100, ge=1, le=500)) -> dict[str, Any]:
     """The workflow history: every checkpoint the graph wrote, newest first.
 
     Read straight from the checkpointer, so it is the same record the resume

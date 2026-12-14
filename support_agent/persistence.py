@@ -235,9 +235,7 @@ class FileDecisionStore:
             path.write_text(json.dumps(data, indent=2, sort_keys=True) + "\n", encoding="utf-8")
             return True
 
-    def read_comments(
-        self, thread_id: str | None = None, limit: int = 200
-    ) -> list[dict[str, Any]]:
+    def read_comments(self, thread_id: str | None = None, limit: int = 200) -> list[dict[str, Any]]:
         path = self.comment_path
         if not path.exists():
             return []
@@ -467,7 +465,11 @@ class PostgresDecisionStore:
                 """,
                 (thread_id, fields.get("assignee"), fields.get("priority"), at, by),
             )
-        return self.get_case(thread_id) or {"thread_id": thread_id, "updated_at": at, "updated_by": by}
+        return self.get_case(thread_id) or {
+            "thread_id": thread_id,
+            "updated_at": at,
+            "updated_by": by,
+        }
 
     def get_case(self, thread_id: str) -> dict[str, Any] | None:
         with self._reused() as connection:
@@ -505,9 +507,7 @@ class PostgresDecisionStore:
             )
         return written
 
-    def read_comments(
-        self, thread_id: str | None = None, limit: int = 200
-    ) -> list[dict[str, Any]]:
+    def read_comments(self, thread_id: str | None = None, limit: int = 200) -> list[dict[str, Any]]:
         query = f"SELECT id, thread_id, at, author, role, kind, body FROM {COMMENT_TABLE}"
         params: list[Any] = []
         if thread_id:
@@ -518,7 +518,6 @@ class PostgresDecisionStore:
         with self._reused() as connection:
             rows = connection.execute(query, params).fetchall()
         return [_comment_row(row) for row in rows]
-
 
     def upsert_account(self, email: str, fields: dict[str, Any], by: str) -> dict[str, Any]:
         at = _now()
@@ -558,10 +557,9 @@ class PostgresDecisionStore:
 
     def delete_account(self, email: str) -> bool:
         with self._lock, self._connect() as connection:
-            result = connection.execute(
-                f"DELETE FROM {ACCOUNT_TABLE} WHERE email = %s", (email,)
-            )
+            result = connection.execute(f"DELETE FROM {ACCOUNT_TABLE} WHERE email = %s", (email,))
             return bool(result.rowcount)
+
 
 def _escalation_row(row: dict[str, Any]) -> dict[str, Any]:
     at = row["at"]
@@ -571,6 +569,8 @@ def _escalation_row(row: dict[str, Any]) -> dict[str, Any]:
         "by": row["handled_by"],
         "at": at.isoformat(timespec="seconds") if hasattr(at, "isoformat") else str(at),
     }
+
+
 def _account_row(row: dict[str, Any]) -> dict[str, Any]:
     at = row["updated_at"]
     return {

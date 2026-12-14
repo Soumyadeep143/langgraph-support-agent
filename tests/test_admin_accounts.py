@@ -99,17 +99,18 @@ def test_the_created_account_works_without_a_redeploy(client: TestClient, admin_
     make_account(client, "rev@example.com", "reviewer")
     reviewer = sign_in(client, "rev@example.com", PASSWORD)
     # A reviewer can comment and cannot decide, which is the role doing its job.
-    client.post("/tickets", json={"message": "Where is my order ORD-1001?", "thread_id": "a-1"}, headers=headers())
+    client.post(
+        "/tickets",
+        json={"message": "Where is my order ORD-1001?", "thread_id": "a-1"},
+        headers=headers(),
+    )
     assert (
         client.post("/tickets/a-1/comments", json={"body": "mine"}, headers=reviewer).status_code
         == 200
     )
-    assert (
-        client.post(
-            "/tickets/a-1/approval", json={"decision": "approved"}, headers=reviewer
-        ).status_code
-        in {403, 409}
-    )
+    assert client.post(
+        "/tickets/a-1/approval", json={"decision": "approved"}, headers=reviewer
+    ).status_code in {403, 409}
 
 
 def test_a_role_change_takes_effect_on_the_next_request(
@@ -117,8 +118,15 @@ def test_a_role_change_takes_effect_on_the_next_request(
 ) -> None:
     make_account(client, "promote@example.com", "viewer")
     session = sign_in(client, "promote@example.com", PASSWORD)
-    client.post("/tickets", json={"message": "Where is my order ORD-1001?", "thread_id": "a-2"}, headers=headers())
-    assert client.post("/tickets/a-2/comments", json={"body": "hi"}, headers=session).status_code == 403
+    client.post(
+        "/tickets",
+        json={"message": "Where is my order ORD-1001?", "thread_id": "a-2"},
+        headers=headers(),
+    )
+    assert (
+        client.post("/tickets/a-2/comments", json={"body": "hi"}, headers=session).status_code
+        == 403
+    )
 
     changed = client.patch(
         "/admin/accounts/promote@example.com",
@@ -127,7 +135,10 @@ def test_a_role_change_takes_effect_on_the_next_request(
     )
     assert changed.status_code == 200, changed.text
     # Same session, new role: the account is re-read on every request.
-    assert client.post("/tickets/a-2/comments", json={"body": "hi"}, headers=session).status_code == 200
+    assert (
+        client.post("/tickets/a-2/comments", json={"body": "hi"}, headers=session).status_code
+        == 200
+    )
 
 
 def test_a_password_reset_lets_the_new_password_in(client: TestClient, admin_env: None) -> None:
@@ -139,27 +150,46 @@ def test_a_password_reset_lets_the_new_password_in(client: TestClient, admin_env
         headers=as_root(client),
     )
     assert reset.status_code == 200, reset.text
-    assert client.post(
-        "/auth/login", json={"email": "pw@example.com", "password": PASSWORD}
-    ).status_code == 401
-    assert client.post(
-        "/auth/login", json={"email": "pw@example.com", "password": new_password}
-    ).status_code == 200
+    assert (
+        client.post(
+            "/auth/login", json={"email": "pw@example.com", "password": PASSWORD}
+        ).status_code
+        == 401
+    )
+    assert (
+        client.post(
+            "/auth/login", json={"email": "pw@example.com", "password": new_password}
+        ).status_code
+        == 200
+    )
 
 
 def test_disabling_an_account_stops_its_sessions(client: TestClient, admin_env: None) -> None:
     make_account(client, "off@example.com")
     session = sign_in(client, "off@example.com", PASSWORD)
-    client.post("/tickets", json={"message": "Where is my order ORD-1001?", "thread_id": "a-3"}, headers=headers())
-    assert client.post("/tickets/a-3/comments", json={"body": "hi"}, headers=session).status_code == 200
+    client.post(
+        "/tickets",
+        json={"message": "Where is my order ORD-1001?", "thread_id": "a-3"},
+        headers=headers(),
+    )
+    assert (
+        client.post("/tickets/a-3/comments", json={"body": "hi"}, headers=session).status_code
+        == 200
+    )
 
     client.patch(
         "/admin/accounts/off@example.com", json={"disabled": True}, headers=as_root(client)
     )
-    assert client.get("/auth/me", headers={"Authorization": session["Authorization"]}).status_code == 401
-    assert client.post(
-        "/auth/login", json={"email": "off@example.com", "password": PASSWORD}
-    ).status_code == 401
+    assert (
+        client.get("/auth/me", headers={"Authorization": session["Authorization"]}).status_code
+        == 401
+    )
+    assert (
+        client.post(
+            "/auth/login", json={"email": "off@example.com", "password": PASSWORD}
+        ).status_code
+        == 401
+    )
 
 
 def test_deleting_an_account_removes_it_and_its_sessions(
@@ -169,15 +199,19 @@ def test_deleting_an_account_removes_it_and_its_sessions(
     session = sign_in(client, "gone@example.com", PASSWORD)
     deleted = client.delete("/admin/accounts/gone@example.com", headers=as_root(client))
     assert deleted.status_code == 200, deleted.text
-    assert client.get("/auth/me", headers={"Authorization": session["Authorization"]}).status_code == 401
-    assert client.post(
-        "/auth/login", json={"email": "gone@example.com", "password": PASSWORD}
-    ).status_code == 401
+    assert (
+        client.get("/auth/me", headers={"Authorization": session["Authorization"]}).status_code
+        == 401
+    )
+    assert (
+        client.post(
+            "/auth/login", json={"email": "gone@example.com", "password": PASSWORD}
+        ).status_code
+        == 401
+    )
 
 
-def test_the_last_admin_cannot_be_removed_or_demoted(
-    client: TestClient, admin_env: None
-) -> None:
+def test_the_last_admin_cannot_be_removed_or_demoted(client: TestClient, admin_env: None) -> None:
     demote = client.patch(
         "/admin/accounts/root@example.com", json={"role": "viewer"}, headers=as_root(client)
     )
@@ -187,7 +221,12 @@ def test_the_last_admin_cannot_be_removed_or_demoted(
     # A second admin created here can be removed, but not while it is the last.
     client.post(
         "/admin/accounts",
-        json={"email": "second@example.com", "name": "Second", "role": "admin", "password": PASSWORD},
+        json={
+            "email": "second@example.com",
+            "name": "Second",
+            "role": "admin",
+            "password": PASSWORD,
+        },
         headers=as_root(client),
     )
     removed = client.delete("/admin/accounts/second@example.com", headers=as_root(client))
@@ -248,7 +287,9 @@ def test_a_duplicate_or_weak_account_is_refused(client: TestClient, admin_env: N
 
 def test_every_account_change_is_audited(client: TestClient, admin_env: None) -> None:
     make_account(client)
-    client.patch("/admin/accounts/sam@example.com", json={"role": "approver"}, headers=as_root(client))
+    client.patch(
+        "/admin/accounts/sam@example.com", json={"role": "approver"}, headers=as_root(client)
+    )
     client.delete("/admin/accounts/sam@example.com", headers=as_root(client))
     events = [row["event"] for row in audit.read(limit=20)]
     assert "account_created" in events
@@ -277,9 +318,7 @@ def test_an_unknown_account_cannot_have_its_password_reset(
     assert response.status_code == 404
 
 
-def test_a_malformed_environment_reads_as_no_accounts(
-    monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_a_malformed_environment_reads_as_no_accounts(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("SUPPORT_AGENT_ACCOUNTS", "{not json")
     assert accounts.env_accounts() == {}
     monkeypatch.setenv("SUPPORT_AGENT_ACCOUNTS", json.dumps({"a@b.c": "not a dict"}))

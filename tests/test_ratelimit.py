@@ -8,6 +8,7 @@ passes the first half would be a product that fails under real use.
 
 from __future__ import annotations
 
+import time
 from collections.abc import Iterator
 
 import pytest
@@ -125,13 +126,11 @@ def test_the_window_refills(monkeypatch: pytest.MonkeyPatch) -> None:
         clock["now"] += ratelimit.WINDOW_SECONDS + 1
         ratelimit.check("ip:test", kind="read", limit=2)
     finally:
-        ratelimit.set_clock(ratelimit.time.monotonic)
+        ratelimit.set_clock(time.monotonic)
         ratelimit.reset()
 
 
-def test_the_limit_can_be_turned_off(
-    client: TestClient, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_the_limit_can_be_turned_off(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("SUPPORT_AGENT_RATE_LIMIT_WRITES", "1")
     monkeypatch.setenv("SUPPORT_AGENT_RATE_LIMIT", "off")
     for index in range(4):

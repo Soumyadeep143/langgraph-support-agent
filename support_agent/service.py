@@ -640,6 +640,8 @@ def reset_agent(agent: SupportAgent | None = None) -> SupportAgent:
 def queue_source() -> dict[str, Any]:
     """Which path the queue listing uses, and why if it is the slow one."""
     return {
-        "queue_source": "postgres-distinct" if not _FAST_PATH.get("error") else "checkpointer-listing",
+        "queue_source": "postgres-distinct"
+        if not _FAST_PATH.get("error")
+        else "checkpointer-listing",
         "queue_fast_path_error": _FAST_PATH.get("error"),
     }

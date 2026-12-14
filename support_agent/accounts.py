@@ -170,9 +170,7 @@ def _admin_count(excluding: str | None = None) -> int:
     )
 
 
-def create_account(
-    email: str, name: str, role: str, password: str, by: str
-) -> dict[str, Any]:
+def create_account(email: str, name: str, role: str, password: str, by: str) -> dict[str, Any]:
     """Add an account. Refuses a duplicate and a password short enough to guess."""
     address = _clean_email(email)
     if address in accounts():
@@ -305,9 +303,7 @@ def delete_account(email: str, by: str) -> None:
             "this is the last admin; make another admin first", code="last_admin", status=409
         )
     decision_store().delete_account(address)
-    audit.record(
-        {"event": "account_deleted", "actor": by, "target": address, "outcome": "deleted"}
-    )
+    audit.record({"event": "account_deleted", "actor": by, "target": address, "outcome": "deleted"})
 
 
 def accounts_enabled_flag() -> bool:

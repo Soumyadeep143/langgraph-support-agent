@@ -34,7 +34,8 @@ def park(client: TestClient, thread_id: str) -> dict[str, Any]:
         "/tickets", json={"message": REFUND, "thread_id": thread_id}, headers=headers()
     )
     assert response.status_code == 200, response.text
-    return response.json()
+    payload: dict[str, Any] = response.json()
+    return payload
 
 
 def test_the_history_is_the_checkpointers_record(client: TestClient) -> None:
@@ -55,9 +56,7 @@ def test_the_history_is_the_checkpointers_record(client: TestClient) -> None:
 def test_the_history_shows_the_resume_after_a_decision(client: TestClient) -> None:
     park(client, "h-2")
     before = client.get("/tickets/h-2/history").json()["count"]
-    decided = client.post(
-        "/tickets/h-2/approval", json={"decision": "approved"}, headers=headers()
-    )
+    decided = client.post("/tickets/h-2/approval", json={"decision": "approved"}, headers=headers())
     assert decided.status_code == 200, decided.text
     after = client.get("/tickets/h-2/history").json()
     assert after["count"] > before

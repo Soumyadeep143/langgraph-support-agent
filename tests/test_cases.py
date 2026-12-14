@@ -10,7 +10,8 @@ from __future__ import annotations
 
 import json
 from collections.abc import Iterator
-from typing import Any
+from pathlib import Path
+from typing import Any, cast
 
 import pytest
 from fastapi.testclient import TestClient
@@ -92,10 +93,13 @@ def park(client: TestClient, thread_id: str, message: str = REFUND) -> dict[str,
         headers=write_headers(),
     )
     assert response.status_code == 200, response.text
-    return response.json()
+    payload: dict[str, Any] = response.json()
+    return payload
 
 
-def resolve(client: TestClient, thread_id: str, message: str = "Where is my order ORD-1001?") -> None:
+def resolve(
+    client: TestClient, thread_id: str, message: str = "Where is my order ORD-1001?"
+) -> None:
     response = client.post(
         "/tickets",
         json={"message": message, "thread_id": thread_id},
@@ -304,9 +308,7 @@ def test_a_reviewer_can_assign_and_comment_but_cannot_decide(
     headers = signed_in(client, "sam@example.com", roles["password"])
     park(client, "r-1")
 
-    assigned = client.patch(
-        "/tickets/r-1/case", json={"assignee": "Sam Reviewer"}, headers=headers
-    )
+    assigned = client.patch("/tickets/r-1/case", json={"assignee": "Sam Reviewer"}, headers=headers)
     assert assigned.status_code == 200, assigned.text
     assert assigned.json()["operator_role"] == "reviewer"
 
@@ -314,9 +316,7 @@ def test_a_reviewer_can_assign_and_comment_but_cannot_decide(
     assert comment.status_code == 200, comment.text
     assert comment.json()["comment"]["role"] == "reviewer"
 
-    decided = client.post(
-        "/tickets/r-1/approval", json={"decision": "approved"}, headers=headers
-    )
+    decided = client.post("/tickets/r-1/approval", json={"decision": "approved"}, headers=headers)
     assert decided.status_code == 403
     assert decided.json()["detail"]["code"] == "insufficient_role"
     # The refusal left the thread parked rather than deciding it.
@@ -326,9 +326,7 @@ def test_a_reviewer_can_assign_and_comment_but_cannot_decide(
 def test_a_viewer_cannot_change_a_case(client: TestClient, roles: dict[str, str]) -> None:
     headers = signed_in(client, "watch@example.com", roles["password"])
     park(client, "v-1")
-    assigned = client.patch(
-        "/tickets/v-1/case", json={"priority": "high"}, headers=headers
-    )
+    assigned = client.patch("/tickets/v-1/case", json={"priority": "high"}, headers=headers)
     assert assigned.status_code == 403
     comment = client.post("/tickets/v-1/comments", json={"body": "hi"}, headers=headers)
     assert comment.status_code == 403
@@ -466,7 +464,7 @@ def test_a_comment_over_the_limit_is_refused_before_it_is_stored() -> None:
     assert str(cases.MAX_COMMENT_CHARS) in str(excinfo.value)
 
 
-def test_a_damaged_comment_file_reads_as_empty_rather_than_failing(tmp_path) -> None:
+def test_a_damaged_comment_file_reads_as_empty_rather_than_failing(tmp_path: Path) -> None:
     from support_agent.persistence import FileDecisionStore
 
     store = FileDecisionStore(tmp_path)
@@ -532,7 +530,7 @@ def test_the_decision_store_reuses_its_connection() -> None:
         closed = False
 
         def __init__(self) -> None:
-            self.executed = []
+            self.executed: list[Any] = []
 
         def execute(self, *args: Any) -> str:
             self.executed.append(args)
@@ -600,7 +598,7 @@ def test_queue_rows_read_messages_stored_as_json(monkeypatch: pytest.MonkeyPatch
             return [Tuple()]
 
     agent = SupportAgent.__new__(SupportAgent)
-    agent.checkpointer = JsonCheckpointer()
+    agent.checkpointer = cast(Any, JsonCheckpointer())
     monkeypatch.setenv("SUPPORT_AGENT_DATABASE_URL", "")
     rows = agent.list_threads(limit=5)
     assert rows[0]["customer_message"] == "Where is my order ORD-1001?"
@@ -640,7 +638,7 @@ def test_queue_rows_read_langchains_serialised_message_shape(
             return [Tuple()]
 
     agent = SupportAgent.__new__(SupportAgent)
-    agent.checkpointer = JsonCheckpointer()
+    agent.checkpointer = cast(Any, JsonCheckpointer())
     monkeypatch.setenv("SUPPORT_AGENT_DATABASE_URL", "")
     row = agent.list_threads(limit=5)[0]
     assert row["customer_message"] == "Where is my order ORD-1001?"
@@ -673,7 +671,7 @@ def test_queue_rows_use_the_turn_when_the_message_list_is_not_in_the_row(
             return [Tuple()]
 
     agent = SupportAgent.__new__(SupportAgent)
-    agent.checkpointer = BlobCheckpointer()
+    agent.checkpointer = cast(Any, BlobCheckpointer())
     monkeypatch.setenv("SUPPORT_AGENT_DATABASE_URL", "")
     row = agent.list_threads(limit=5)[0]
     assert row["customer_message"].startswith("I want a refund for ORD-1007")
@@ -699,7 +697,7 @@ def test_a_parked_row_recovers_its_action_from_the_interrupt(
             return [Tuple()]
 
     agent = SupportAgent.__new__(SupportAgent)
-    agent.checkpointer = LegacyCheckpointer()
+    agent.checkpointer = cast(Any, LegacyCheckpointer())
     agent.pending = lambda thread_id: {  # type: ignore[method-assign]
         "action": {"type": "refund", "amount": 89.0, "currency": "USD", "order_id": "ORD-1007"},
         "requested_at": "2026-12-13T10:00:00+05:30",

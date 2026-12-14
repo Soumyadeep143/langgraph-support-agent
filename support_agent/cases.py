@@ -47,9 +47,7 @@ def normalise_priority(value: str | None) -> str | None:
     if not priority:
         return None
     if priority not in PRIORITY_RANK:
-        raise BadCaseField(
-            f"priority must be one of {', '.join(PRIORITIES)}; {value!r} is not"
-        )
+        raise BadCaseField(f"priority must be one of {', '.join(PRIORITIES)}; {value!r} is not")
     return priority
 
 
