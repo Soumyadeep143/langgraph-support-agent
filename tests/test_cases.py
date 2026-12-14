@@ -646,3 +646,37 @@ def test_queue_rows_read_langchains_serialised_message_shape(
     assert row["customer_message"] == "Where is my order ORD-1001?"
     assert row["last_message"] == "It is on the way."
     assert row["turns"] == 1
+
+
+def test_queue_rows_use_the_turn_when_the_message_list_is_not_in_the_row(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A database keeps the conversation in a blob table; the row still has the turn."""
+    from support_agent.service import SupportAgent
+
+    class BlobCheckpointer:
+        def list(self, _config: Any = None) -> list[Any]:
+            values = {
+                "status": "awaiting_approval",
+                "turn": 2,
+                "ticket": "I want a refund for ORD-1007, the lamp arrived damaged.",
+                "response": "This action is staged for a human decision.",
+                "requires_approval": True,
+                "approval_requested_at": "2026-12-13T10:00:00+05:30",
+                "pending_action": {"type": "refund", "amount": 89.0, "order_id": "ORD-1007"},
+            }
+
+            class Tuple:
+                config = {"configurable": {"thread_id": "blob-1"}}
+                checkpoint = {"ts": "2026-12-13T10:00:00+00:00", "channel_values": values}
+
+            return [Tuple()]
+
+    agent = SupportAgent.__new__(SupportAgent)
+    agent.checkpointer = BlobCheckpointer()
+    monkeypatch.setenv("SUPPORT_AGENT_DATABASE_URL", "")
+    row = agent.list_threads(limit=5)[0]
+    assert row["customer_message"].startswith("I want a refund for ORD-1007")
+    assert row["last_message"].startswith("This action is staged")
+    assert row["status"] == "awaiting_approval"
+    assert row["pending_amount"] == 89.0

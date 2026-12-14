@@ -532,6 +532,15 @@ class SupportAgent:
             last_customer = next(
                 (turn for turn in reversed(history) if turn.get("role") == "customer"), None
             )
+            # A database keeps the conversation in a separate blob table, so the
+            # message list is not in the row the queue reads. The turn's own ticket
+            # and reply are, and they are what a queue row shows anyway.
+            ticket_text = str(values.get("ticket") or "")
+            reply_text = str(values.get("response") or "")
+            if ticket_text and not (last_customer and last_customer.get("content")):
+                last_customer = {"role": "customer", "content": ticket_text}
+            if reply_text and not (last and last.get("content")):
+                last = {"role": "agent", "content": reply_text}
             parked = (values.get("status") == "awaiting_approval") or (
                 bool(values.get("pending_action")) and not approval and not values.get("status")
             )
