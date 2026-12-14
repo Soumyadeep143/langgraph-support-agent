@@ -501,3 +501,24 @@ def test_metrics_cut_the_queue_by_who_owns_it(client: TestClient) -> None:
     assert owners["Sam"]["awaiting_approval"] == 1
     assert owners["unassigned"]["cases"] == 2
     assert owners["unassigned"]["resolved"] == 1
+
+
+def test_the_queue_falls_back_when_the_fast_path_cannot_read(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A database it cannot read must degrade to the generic listing, not fail."""
+    from support_agent.service import SupportAgent
+
+    agent = SupportAgent()
+    agent.handle_message("fast-1", "Where is my order ORD-1001?")
+
+    # No database configured: the fast path declines and the listing answers.
+    monkeypatch.setenv("SUPPORT_AGENT_DATABASE_URL", "")
+    assert agent._newest_per_thread_from_postgres(10) is None
+    rows = agent.list_threads(limit=10)
+    assert [row["thread_id"] for row in rows] == ["fast-1"]
+
+    # A URL that cannot be reached is the same answer, not an exception.
+    monkeypatch.setenv("SUPPORT_AGENT_DATABASE_URL", "postgresql://nobody@127.0.0.1:1/none")
+    assert agent._newest_per_thread_from_postgres(10) is None
+    assert [row["thread_id"] for row in agent.list_threads(limit=10)] == ["fast-1"]

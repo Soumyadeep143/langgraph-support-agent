@@ -391,6 +391,57 @@ class SupportAgent:
             rows[index]["ran"] = following[0] if following else None
         return rows
 
+    def _newest_per_thread_from_postgres(
+        self, limit: int
+    ) -> dict[str, tuple[str, dict[str, Any]]] | None:
+        """Newest channel values per thread, in one query, or None.
+
+        The generic checkpointer API lists every checkpoint row, and against a
+        hosted database that is the whole table: a queue read paid for it whether
+        it wanted one thread or two hundred. One DISTINCT ON query returns a row
+        per thread instead.
+
+        Deliberately best-effort. The table and column shape belong to the
+        checkpointer's own library, so anything unexpected - a different saver, a
+        bytea column, a renamed table - falls back to the generic listing rather
+        than failing the queue.
+        """
+        from .memory import database_url, pg_schema
+
+        url = database_url()
+        if not url:
+            return None
+        try:
+            import psycopg
+
+            with psycopg.connect(
+                url,
+                connect_timeout=15,
+                options=f"-c search_path={pg_schema()}",
+            ) as connection:
+                rows = connection.execute(
+                    """
+                    SELECT DISTINCT ON (thread_id)
+                        thread_id,
+                        checkpoint -> 'channel_values' AS values,
+                        checkpoint ->> 'ts' AS ts
+                    FROM checkpoints
+                    ORDER BY thread_id, checkpoint_id DESC
+                    """
+                ).fetchall()
+        except Exception as exc:  # noqa: BLE001 - the generic listing is the fallback
+            log.warning(
+                "queue.fast_path_unavailable",
+                extra={"event": "queue.fast_path_unavailable", "error": str(exc)[:200]},
+            )
+            return None
+        newest: dict[str, tuple[str, dict[str, Any]]] = {}
+        for thread_id, values, ts in rows:
+            if not thread_id:
+                continue
+            newest[str(thread_id)] = (str(ts or ""), dict(values or {}))
+        return newest
+
     def list_threads(self, limit: int = 50, status: str | None = None) -> list[dict[str, Any]]:
         """Threads the checkpointer knows about, newest first.
 
@@ -404,17 +455,20 @@ class SupportAgent:
         parked thread is the moment the interrupt was recorded.
         """
         limit = max(1, min(int(limit or 50), 200))
-        newest: dict[str, tuple[str, dict[str, Any]]] = {}
-        for checkpoint_tuple in self.checkpointer.list(None):
-            config = getattr(checkpoint_tuple, "config", None) or {}
-            thread_id = (config.get("configurable") or {}).get("thread_id")
-            if not thread_id or thread_id in newest:
-                continue
-            checkpoint = getattr(checkpoint_tuple, "checkpoint", None) or {}
-            values = dict(checkpoint.get("channel_values") or {})
-            newest[thread_id] = (str(checkpoint.get("ts") or ""), values)
-            if len(newest) >= limit:
-                break
+        # One query when the checkpointer is Postgres; the generic listing when it
+        # is not, or when the fast path cannot read this saver's table.
+        newest = self._newest_per_thread_from_postgres(limit) or {}
+        if not newest:
+            for checkpoint_tuple in self.checkpointer.list(None):
+                config = getattr(checkpoint_tuple, "config", None) or {}
+                thread_id = (config.get("configurable") or {}).get("thread_id")
+                if not thread_id or thread_id in newest:
+                    continue
+                checkpoint = getattr(checkpoint_tuple, "checkpoint", None) or {}
+                values = dict(checkpoint.get("channel_values") or {})
+                newest[thread_id] = (str(checkpoint.get("ts") or ""), values)
+                if len(newest) >= limit:
+                    break
 
         from . import cases as case_store
         from . import escalations as escalation_store
