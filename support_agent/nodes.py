@@ -295,10 +295,11 @@ def approval_gate(state: SupportState) -> dict[str, Any]:
     """
     pending = state.get("pending_action") or {}
     action_tool = "cancel_order" if pending.get("type") == "cancel" else "issue_refund"
+    requested_at = now().isoformat(timespec="seconds")
     payload = {
         "type": "approval_request",
         "thread_id": state.get("thread_id", ""),
-        "requested_at": now().isoformat(timespec="seconds"),
+        "requested_at": requested_at,
         # the console shows this on the approval screen itself: the action is
         # recorded locally, no payment provider is called and no money moves
         "simulated": TOOL_KIND.get(action_tool) == "simulated",
@@ -605,6 +606,11 @@ def pending_notice(state: SupportState) -> dict[str, Any]:
     return {
         "response": response,
         "status": "awaiting_approval",
+        # Stamped here, one step before the gate suspends, because a node cannot
+        # write state and interrupt in the same call: the update would be lost
+        # with the suspension. The queue reads this from the checkpoint row it
+        # already holds, so listing the queue costs no per-thread round trips.
+        "approval_requested_at": now().isoformat(timespec="seconds"),
         "messages": [AIMessage(content=response)],
         "trace": list(state.get("trace", [])) + ["pending_notice"],
     }

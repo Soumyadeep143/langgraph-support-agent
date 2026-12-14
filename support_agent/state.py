@@ -46,6 +46,9 @@ class SupportState(TypedDict, total=False):
     requires_approval: bool
     pending_action: dict[str, Any] | None
     approval: dict[str, Any] | None
+    # When the gate asked for a decision, so a queue row can report the wait
+    # without reading the interrupt payload.
+    approval_requested_at: str | None
     action_result: dict[str, Any] | None
     escalation: dict[str, Any] | None
 

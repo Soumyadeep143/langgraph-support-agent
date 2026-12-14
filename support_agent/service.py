@@ -312,7 +312,7 @@ class SupportAgent:
         if not values:
             return {"thread_id": thread_id, "found": False}
         pending = self._pending_from(snapshot) or {}
-        requested_at = pending.get("requested_at")
+        requested_at = values.get("approval_requested_at") or pending.get("requested_at")
         age = _age_seconds(requested_at)
         escalation = values.get("escalation")
         if not escalation:
@@ -426,23 +426,6 @@ class SupportAgent:
             key = comment.get("thread_id") or ""
             comment_counts[key] = comment_counts.get(key, 0) + 1
 
-        # Only a parked thread needs the interrupt's own timestamp, because that is
-        # what the SLA is measured from. Those reads are pooled; the rest of the
-        # queue costs nothing beyond the single listing.
-        parked_threads = [
-            thread_id
-            for thread_id, (_, values) in newest.items()
-            if values.get("requires_approval") and not values.get("approval")
-        ]
-        requested: dict[str, str | None] = {}
-        if parked_threads:
-            from concurrent.futures import ThreadPoolExecutor
-
-            with ThreadPoolExecutor(max_workers=8) as pool:
-                payloads = list(pool.map(self.pending, parked_threads))
-            for thread_id, payload in zip(parked_threads, payloads, strict=True):
-                requested[thread_id] = (payload or {}).get("requested_at")
-
         rows: list[dict[str, Any]] = []
         for thread_id, (updated_at, values) in newest.items():
             if not values:
@@ -463,7 +446,10 @@ class SupportAgent:
             )
             parked = bool(values.get("requires_approval")) and not approval
             thread_status = values.get("status") or ("awaiting_approval" if parked else "")
-            pending_since = requested.get(thread_id)
+            # The gate stamps this into state, so the queue reads it from the row it
+            # already has. A thread parked before that field existed falls back to
+            # the checkpoint time, which is when the interrupt was written.
+            pending_since = values.get("approval_requested_at") or (updated_at if parked else None)
             age = _age_seconds(pending_since) if parked else None
             case = case_map.get(thread_id) or {}
             priority, priority_source = case_store.effective_priority(case, values.get("urgency"))
