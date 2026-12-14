@@ -508,12 +508,24 @@ class SupportAgent:
                 elif isinstance(message, AIMessage):
                     role, content = "agent", message.content
                 elif isinstance(message, dict):
-                    kind = str(message.get("type") or message.get("role") or "").lower()
-                    if kind in {"human", "user", "customer"}:
+                    # A JSON-stored message comes in two shapes: a plain dict with a
+                    # type, or LangChain's serialised form, which keeps the class in
+                    # `id` and the fields in `kwargs`.
+                    kwargs = message.get("kwargs")
+                    inner: dict[str, Any] = kwargs if isinstance(kwargs, dict) else message
+                    kind = str(
+                        inner.get("type") or message.get("type") or message.get("role") or ""
+                    ).lower()
+                    if not kind:
+                        ident = message.get("id")
+                        if isinstance(ident, list) and ident:
+                            kind = str(ident[-1]).lower()
+                    if kind.startswith("human") or kind in {"user", "customer"}:
                         role = "customer"
-                    elif kind in {"ai", "assistant", "agent"}:
+                    elif kind.startswith("ai") or kind in {"assistant", "agent"}:
                         role = "agent"
-                    content = message.get("content") or ""
+                    raw_content = inner.get("content") or message.get("content") or ""
+                    content = raw_content if isinstance(raw_content, str) else str(raw_content)
                 if role:
                     history.append({"role": role, "content": content})
             last = history[-1] if history else {"role": "", "content": ""}

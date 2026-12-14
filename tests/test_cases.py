@@ -608,3 +608,41 @@ def test_queue_rows_read_messages_stored_as_json(monkeypatch: pytest.MonkeyPatch
     # A resolved thread is not waiting, even though it once required approval.
     assert rows[0]["overdue"] is False
     assert rows[0]["pending_age_seconds"] is None
+
+
+def test_queue_rows_read_langchains_serialised_message_shape(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Postgres stores LangChain messages with the class in `id` and fields in `kwargs`."""
+    from support_agent.service import SupportAgent
+
+    class JsonCheckpointer:
+        def list(self, _config: Any = None) -> list[Any]:
+            values = {
+                "status": "resolved",
+                "turn": 1,
+                "messages": [
+                    {
+                        "id": ["langchain_core", "messages", "HumanMessage"],
+                        "kwargs": {"content": "Where is my order ORD-1001?", "type": "human"},
+                    },
+                    {
+                        "id": ["langchain_core", "messages", "AIMessage"],
+                        "kwargs": {"content": "It is on the way.", "type": "ai"},
+                    },
+                ],
+            }
+
+            class Tuple:
+                config = {"configurable": {"thread_id": "json-2"}}
+                checkpoint = {"ts": "2026-12-13T10:00:00+00:00", "channel_values": values}
+
+            return [Tuple()]
+
+    agent = SupportAgent.__new__(SupportAgent)
+    agent.checkpointer = JsonCheckpointer()
+    monkeypatch.setenv("SUPPORT_AGENT_DATABASE_URL", "")
+    row = agent.list_threads(limit=5)[0]
+    assert row["customer_message"] == "Where is my order ORD-1001?"
+    assert row["last_message"] == "It is on the way."
+    assert row["turns"] == 1
