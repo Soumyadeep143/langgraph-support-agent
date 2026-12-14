@@ -88,7 +88,7 @@ export default function App() {
     Boolean(deployment.data?.demo_open_approvals)
 
   usePolling(health.reload, 45000)
-  usePolling(tickets.reload, 25000)
+  usePolling(tickets.reload, 25000, { enabled: !tickets.loading })
 
   const refreshAll = useCallback(() => {
     health.reload()

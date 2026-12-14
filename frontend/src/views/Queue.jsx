@@ -58,7 +58,10 @@ export default function Queue({ onOpenTicket, onNewTicket, notify, operator, can
       }),
     [status, priority, assignee, needle, sort],
   )
-  usePolling(inbox.reload, 25000)
+  // Never poll on top of a read that is still in flight. A 5-second read under a
+  // 25-second timer is fine; a 35-second read under the same timer piles requests
+  // onto one instance until every page looks dead.
+  usePolling(inbox.reload, 25000, { enabled: !inbox.loading })
 
   const rows = inbox.data?.tickets || []
   const facets = inbox.data?.facets || null

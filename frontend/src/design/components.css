@@ -1138,3 +1138,11 @@ a.tiny {
   text-align: left;
   cursor: pointer;
 }
+
+/* A badge inside a table cell inherits the cell's stretch, which turned an
+   intent chip into a full-width bar. A chip keeps its own width. */
+.table td .stack > .badge,
+.queue-card .stat-line .badge {
+  align-self: flex-start;
+  width: fit-content;
+}

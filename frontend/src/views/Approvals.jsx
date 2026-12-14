@@ -17,7 +17,7 @@ import { useAsync, usePolling } from '../lib/hooks.js'
  */
 export default function Approvals({ onOpenTicket, onNewTicket }) {
   const queue = useAsync(() => api.approvalQueue({ limit: 50 }), [])
-  usePolling(queue.reload, 20000)
+  usePolling(queue.reload, 20000, { enabled: !queue.loading })
 
   const rows = queue.data?.approvals || []
   const waiting = queue.data?.waiting ?? rows.length

@@ -14,7 +14,7 @@ import { useAsync, usePolling } from '../lib/hooks.js'
  */
 export default function OpsMetrics() {
   const metrics = useAsync(() => api.metrics(), [])
-  usePolling(metrics.reload, 45000)
+  usePolling(metrics.reload, 45000, { enabled: !metrics.loading })
   const data = metrics.data
 
   const median = data?.approvals?.median_wait_seconds

@@ -1135,4 +1135,9 @@ def get_ticket(thread_id: str) -> dict[str, Any]:
     priority, source = cases.effective_priority(case, summary.get("urgency"))
     summary["case"] = {**case, "priority": priority, "priority_source": source}
     summary["comments"] = cases.comments(thread_id, limit=200)
+    # The page needs the state, its checkpoint history and its decision log. Each
+    # was a separate request, and every request is a slot on one instance: send
+    # them together instead of making the browser ask three times.
+    summary["workflow_history"] = _agent().workflow_history(thread_id, limit=100)
+    summary["audit"] = audit.read(limit=20, thread_id=thread_id)
     return summary

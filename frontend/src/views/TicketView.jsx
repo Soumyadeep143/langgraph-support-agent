@@ -89,33 +89,23 @@ export default function TicketView({ threadId, spec, onBack, notify, onChanged, 
     return map
   }, [nodeEvents])
 
+  // The ticket payload already carries the decision log and the checkpoint
+  // history, so the page asks the instance once instead of three times. The
+  // separate routes are still there for anything that wants just one of them.
   const loadAudit = useCallback(async () => {
     try {
-      const rows = await api.audit(threadId)
-      setAudit(rows)
+      const body = await api.ticket(threadId)
+      setAudit(body.audit ? { count: body.audit.length, rows: body.audit } : null)
+      setHistorySteps(body.workflow_history || [])
     } catch {
       setAudit(null)
+      setHistorySteps([])
     }
   }, [threadId])
 
   useEffect(() => {
     loadAudit()
   }, [loadAudit, status])
-
-  useEffect(() => {
-    let live = true
-    api
-      .history(threadId)
-      .then((body) => {
-        if (live) setHistorySteps(body.steps || [])
-      })
-      .catch(() => {
-        if (live) setHistorySteps([])
-      })
-    return () => {
-      live = false
-    }
-  }, [threadId, status, turn])
 
   const escalate = async (reason) => {
     setEscalating(true)
