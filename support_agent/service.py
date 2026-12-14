@@ -276,9 +276,15 @@ class SupportAgent:
             self._log_turn("turn.resolved", result, started)
             return result
 
-    def pending(self, thread_id: str) -> dict[str, Any] | None:
-        snapshot = self.graph.get_state(self._config(thread_id))
-        interrupts = list((snapshot.values or {}).get("__interrupt__") or [])
+    @staticmethod
+    def _pending_from(snapshot: Any) -> dict[str, Any] | None:
+        """The pending payload inside a state snapshot, or None.
+
+        Split out from :meth:`pending` so a caller that already holds a snapshot
+        does not pay for a second read of the same state: on a hosted checkpointer
+        every read is a round trip, and the queue was making two per thread.
+        """
+        interrupts = list((getattr(snapshot, "values", None) or {}).get("__interrupt__") or [])
         if not interrupts:
             # the interrupt lives on the snapshot itself in some versions
             interrupts = list(getattr(snapshot, "interrupts", ()) or ())
@@ -286,6 +292,9 @@ class SupportAgent:
             return None
         payload = getattr(interrupts[0], "value", interrupts[0])
         return payload if isinstance(payload, dict) else {"value": payload}
+
+    def pending(self, thread_id: str) -> dict[str, Any] | None:
+        return self._pending_from(self.graph.get_state(self._config(thread_id)))
 
     def history(self, thread_id: str) -> list[dict[str, Any]]:
         values = self._snapshot(thread_id)
@@ -298,10 +307,11 @@ class SupportAgent:
         return turns
 
     def state_summary(self, thread_id: str) -> dict[str, Any]:
-        values = self._snapshot(thread_id)
+        snapshot = self.graph.get_state(self._config(thread_id))
+        values = dict(getattr(snapshot, "values", None) or {})
         if not values:
             return {"thread_id": thread_id, "found": False}
-        pending = self.pending(thread_id) or {}
+        pending = self._pending_from(snapshot) or {}
         requested_at = pending.get("requested_at")
         age = _age_seconds(requested_at)
         escalation = values.get("escalation")
@@ -313,8 +323,7 @@ class SupportAgent:
             "thread_id": thread_id,
             "found": True,
             "turn": values.get("turn"),
-            "status": values.get("status")
-            or ("awaiting_approval" if self.pending(thread_id) else ""),
+            "status": values.get("status") or ("awaiting_approval" if pending else ""),
             "intent": values.get("intent"),
             "confidence": values.get("confidence"),
             "urgency": values.get("urgency"),
@@ -399,7 +408,10 @@ class SupportAgent:
                 continue
             checkpoint = getattr(checkpoint_tuple, "checkpoint", None) or {}
             newest[thread_id] = str(checkpoint.get("ts") or "")
-            if len(newest) >= limit * 4:
+            # One row per thread is all the queue needs. Walking the whole
+            # checkpoint table to find them is what made a queue read take half a
+            # minute against a hosted checkpointer.
+            if len(newest) >= limit:
                 break
 
         # Read the operational layer once rather than once per thread: on a
