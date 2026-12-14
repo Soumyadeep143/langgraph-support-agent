@@ -424,9 +424,23 @@ class SupportAgent:
             key = comment.get("thread_id") or ""
             comment_counts[key] = comment_counts.get(key, 0) + 1
 
+        # Each thread's summary is one round trip to the checkpointer, and a
+        # hosted checkpointer answers them one at a time in sequence. Reading them
+        # in a small pool turns a 30-second queue read into a few seconds without
+        # changing a single field.
+        from concurrent.futures import ThreadPoolExecutor
+
+        summaries: dict[str, dict[str, Any]] = {}
+        if newest:
+            with ThreadPoolExecutor(max_workers=8) as pool:
+                for thread_id, summary in zip(
+                    newest, pool.map(self.state_summary, list(newest)), strict=True
+                ):
+                    summaries[thread_id] = summary
+
         rows: list[dict[str, Any]] = []
         for thread_id, updated_at in newest.items():
-            summary = self.state_summary(thread_id)
+            summary = summaries.get(thread_id) or {"found": False}
             if not summary.get("found"):
                 continue
             history = summary.get("history") or []
