@@ -235,3 +235,33 @@ credential-shaped values: 1
 FAIL: a credential-shaped value would reach a browser
 PROVE PASSED: the scanner failed on the planted credential
 ```
+
+### The scanner's own test, after a project found its filter swallowing real hits
+
+A 70-character placeholder window hid two planted keys on another project, because
+both happened to sit near the word "fake". The window here is 20 characters, and the
+negative control plants realistic shapes with no giveaway words: one key of each
+provider the scanner claims to detect, plus two window cases.
+
+```
+planted 11 realistic keys in assets/rolldown-runtime-Dl_DZoUm.js
+credential-shaped values: 14
+FAIL: a credential-shaped value would reach a browser
+  placeholder window: marker-adjacent key skipped, far key caught
+  google_api_key: reported
+  openai_key: reported
+  anthropic_key: reported
+  github_token: reported
+  slack_token: reported
+  aws_access_key: reported
+  jwt: reported
+  private_key: reported
+  postgres_url_with_password: reported
+  supabase_service_role: reported
+  vercel_oidc: reported
+PROVE PASSED: every planted key was reported by pattern name
+```
+
+Every pattern must match its own planted key or the proof fails, which is the check
+for a pattern too narrow to see a real key: the OpenAI shape here is `sk-proj-...`,
+with hyphens, because a pattern that refused them would miss every current key.

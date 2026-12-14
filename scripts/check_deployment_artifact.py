@@ -41,9 +41,12 @@ PUBLIC_PREFIXES = ("VITE_", "REACT_APP_", "NEXT_PUBLIC_")
 SECRET_HINT = re.compile(r"(KEY|TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL|DSN|CONN)", re.I)
 ENV_FILE_GLOBS = ("**/.env", "**/.env.*", "**/*.env")
 
-# Values this deployment ships on purpose. Named so the exception is a decision
-# with a reason, not a blind allow.
-ALLOWED = {"demo-approve"}
+# Only a value immediately beside a placeholder marker is skipped. A wide window
+# around the match is the same filter that swallows a true positive: a project
+# planted two real-shaped keys next to the word "fake" and its 70-character window
+# skipped both and reported PASS.
+PLACEHOLDER_MARKERS = ("example", "placeholder", "your-", "your_", "xxxx", "<", "redacted", "sample")
+PLACEHOLDER_WINDOW = 20
 
 TEXT_SUFFIXES = {".js", ".mjs", ".css", ".html", ".json", ".svg", ".txt", ".map", ".woff2"}
 
@@ -94,6 +97,9 @@ def check_public_vars(repo: Path) -> list[tuple[str, str]]:
     return problems
 
 
+_LAST_FINDINGS: list[str] = []
+
+
 def scan(root: Path, repo: Path) -> int:
     if not root.exists():
         print(f"artifact not found: {root}", file=sys.stderr)
@@ -115,13 +121,15 @@ def scan(root: Path, repo: Path) -> int:
             continue
         for name, pattern in PATTERNS:
             for match in pattern.finditer(text):
-                value = match.group(0)
-                if any(allowed in value for allowed in ALLOWED):
+                before = text[max(0, match.start() - PLACEHOLDER_WINDOW) : match.start()].lower()
+                if any(marker in before for marker in PLACEHOLDER_MARKERS):
                     continue
                 findings.append((str(path.relative_to(root)), name))
 
     public_problems = check_public_vars(repo)
 
+    _LAST_FINDINGS.clear()
+    _LAST_FINDINGS.extend(f"{name} in {path}" for path, name in findings)
     print(f"artifact: {root}")
     print(f"files: {len(files)} ({len(text_files)} scanned as text, {total_bytes} bytes)")
     print(f"env-shaped files in the artifact: {len(env_shaped)}")
@@ -141,18 +149,39 @@ def scan(root: Path, repo: Path) -> int:
 
 
 def prove(repo: Path) -> int:
-    """Plant a fake credential in a copy of the artifact and require a failure.
+    """Plant one real-shaped key per pattern and require each to be reported.
 
-    A scan that has never failed is not a control. This copies the artifact,
-    writes one fake key into a JavaScript file, and fails if the scanner passes it.
+    A scan that has never failed is not a control, and a scan only ever tested with
+    a value containing the word "fake" is not a scanner: the placeholder filter can
+    swallow it. These values are realistic shapes with no giveaway words, and the
+    proof fails if any single pattern fails to match.
     """
+    import secrets
     import shutil
+    import string
     import tempfile
+
+    alphabet = string.ascii_letters + string.digits
+    body = lambda n: "".join(secrets.choice(alphabet) for _ in range(n))  # noqa: E731
+    plants = {
+        "google_api_key": "AIza" + body(35),
+        "openai_key": "sk-proj-" + body(40),
+        "anthropic_key": "sk-ant-api03-" + body(40),
+        "github_token": "ghp_" + body(36),
+        "slack_token": "xoxb-" + body(12) + "-" + body(12),
+        "aws_access_key": "AKIA" + "".join(secrets.choice(string.ascii_uppercase) for _ in range(16)),
+        "jwt": "eyJ" + body(12) + "." + body(12) + "." + body(12),
+        "private_key": "-----BEGIN RSA PRIVATE KEY-----",
+        "postgres_url_with_password": "postgresql://app:" + body(18) + "@db.internal:5432/app",
+        "supabase_service_role": "service_role = \"" + "eyJ" + body(14) + "." + body(14) + "." + body(14) + "\"",
+        "vercel_oidc": "VERCEL_OIDC_TOKEN",
+    }
 
     source = artifact_root(None)
     if not source.exists():
         print("nothing to prove: build the artifact first", file=sys.stderr)
         return 2
+    missing: list[str] = []
     with tempfile.TemporaryDirectory() as tmp:
         copy = Path(tmp) / "artifact"
         shutil.copytree(source, copy)
@@ -160,18 +189,48 @@ def prove(repo: Path) -> int:
         if target is None:
             print("nothing to prove: no javascript in the artifact", file=sys.stderr)
             return 2
+        # Two window cases. A key immediately after a placeholder marker must be
+        # skipped, and the same key thirty characters away from one must not be:
+        # the filter has to be narrow enough not to swallow a real hit.
+        adjacent = "AIza" + body(35)
+        far = "AIza" + body(35)
+        window_cases = [
+            f'// example: {adjacent}',
+            f'const pad = "example__________________________"; const k = "{far}";',
+        ]
+        payload = "\n".join(
+            [f'const v{i} = "{value}";' for i, value in enumerate(plants.values())] + window_cases
+        )
         target.write_text(
-            target.read_text(encoding="utf-8", errors="ignore")
-            + '\nconst planted = "AIza' + "A" * 35 + '";\n',
+            target.read_text(encoding="utf-8", errors="ignore") + "\n" + payload + "\n",
             encoding="utf-8",
         )
-        print(f"planted a fake Google key in {target.relative_to(copy)}")
+        print(f"planted {len(plants)} realistic keys in {target.relative_to(copy)}")
         result = scan(copy, repo)
         if result == 0:
-            print("PROVE FAILED: the scanner passed a planted credential")
+            print("PROVE FAILED: the scanner passed planted credentials")
             return 1
-        print("PROVE PASSED: the scanner failed on the planted credential")
-        return 0
+        # Every pattern must have matched, not just one.
+        google_hits = sum(1 for line in _LAST_FINDINGS if line.startswith("google_api_key"))
+        # Three Google-shaped keys are planted: one adjacent to a marker (skipped),
+        # one far from it, and the provider table's own. Two must be reported.
+        if google_hits != 2:
+            print(
+                f"PROVE FAILED: expected 2 google_api_key hits (marker-adjacent skipped, "
+                f"far one caught), got {google_hits}"
+            )
+            return 1
+        print("  placeholder window: marker-adjacent key skipped, far key caught")
+        for name in plants:
+            found = any(name in line for line in _LAST_FINDINGS)
+            print(f"  {name}: {'reported' if found else 'MISSED'}")
+            if not found:
+                missing.append(name)
+    if missing:
+        print(f"PROVE FAILED: {len(missing)} pattern(s) did not match a real-shaped key: {', '.join(missing)}")
+        return 1
+    print("PROVE PASSED: every planted key was reported by pattern name")
+    return 0
 
 
 def main(argv: list[str] | None = None) -> int:
