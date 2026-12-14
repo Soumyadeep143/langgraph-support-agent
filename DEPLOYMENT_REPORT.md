@@ -165,3 +165,35 @@ A `.vercelignore` is therefore not needed for secret exclusion here, and adding 
 would imply a packaging step that does not exist. The one place a secret could still
 reach a visitor is the frontend bundle itself, which is why the API base URL is the
 only value the console reads at build time and why the CSP forbids inline script.
+
+### The artifact check, with its real numbers
+
+`scripts/check_deployment_artifact.py` reads the built artifact and fails on a
+credential-shaped value rather than on a filename convention. Run against the
+`frontend/dist` build of 14 December 2026:
+
+```
+artifact: frontend/dist
+files: 22 (22 scanned as text, 851787 bytes)
+env-shaped files in the artifact: 0
+serverless functions: no
+filePathMap in any config.json: no
+credential-shaped values: 0
+PASS: no credential-shaped value in the artifact
+```
+
+The patterns are Google, OpenAI, GitHub, Slack and AWS key shapes, JWTs, private-key
+headers and a Postgres URL carrying a password. `demo-approve` is allowlisted by name
+because this deployment publishes it on purpose and says so on the System page.
+
+**Tracked env files in this repository: one, `.env.example`**, and it contains only
+commented-out placeholders and defaults, no values. `.gitignore` excludes `.env` and
+`.env.*` and re-includes `.env.example`; `frontend/.gitignore` excludes `.vercel/` and
+`.env*`. `vercel link` writes a root `.env.local` holding a `VERCEL_OIDC_TOKEN`; it was
+deleted after the build and `find` confirms no `.env*.local` remains in the tree.
+
+**A correction to the earlier note in this document.** `vercel build --prod` does not
+apply `.vercelignore`; the CLI applies it at upload. So a shrinking local file count
+would prove nothing. That is why the evidence here is a pattern scan of the artifact
+rather than a count of mapped files, and why this project - which has no function and
+no `filePathMap` at all - needed no `.vercelignore` in the first place.
