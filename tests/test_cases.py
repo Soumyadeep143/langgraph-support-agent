@@ -522,3 +522,48 @@ def test_the_queue_falls_back_when_the_fast_path_cannot_read(
     monkeypatch.setenv("SUPPORT_AGENT_DATABASE_URL", "postgresql://nobody@127.0.0.1:1/none")
     assert agent._newest_per_thread_from_postgres(10) is None
     assert [row["thread_id"] for row in agent.list_threads(limit=10)] == ["fast-1"]
+
+
+def test_the_decision_store_reuses_its_connection() -> None:
+    """A reused connection must behave like a fresh one, including on failure."""
+    from support_agent.persistence import _ReusedConnection
+
+    class Fake:
+        closed = False
+
+        def __init__(self) -> None:
+            self.executed = []
+
+        def execute(self, *args: Any) -> str:
+            self.executed.append(args)
+            return "ok"
+
+    fake = Fake()
+    with _ReusedConnection(fake) as connection:
+        assert connection.execute("SELECT 1") == "ok"
+    # The context manager hands it back rather than closing it.
+    assert fake.closed is False
+    assert fake.executed == [("SELECT 1",)]
+    # Attribute access reaches the real connection.
+    assert _ReusedConnection(fake).closed is False
+
+
+def test_a_store_with_no_database_declines_the_reused_connection(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The store must not invent a connection it cannot open."""
+    from support_agent.persistence import PostgresDecisionStore
+
+    monkeypatch.setenv("SUPPORT_AGENT_DATABASE_URL", "postgresql://nobody@127.0.0.1:1/none")
+    store = PostgresDecisionStore.__new__(PostgresDecisionStore)
+    import threading
+
+    store._url = "postgresql://nobody@127.0.0.1:1/none"
+    store._schema = "none"
+    store._lock = threading.Lock()
+    store._conn = None
+    store._ready = False
+    # Unreachable database: the store raises rather than returning a dead handle,
+    # which is what lets decision_store() fall back to files.
+    with pytest.raises(Exception):
+        store._reused()

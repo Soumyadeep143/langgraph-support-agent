@@ -24,7 +24,7 @@ import os
 import threading
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Protocol
+from typing import Any, Literal, Protocol
 
 from .config import state_dir
 
@@ -261,6 +261,29 @@ class FileDecisionStore:
         return rows[: max(1, int(limit))]
 
 
+class _ReusedConnection:
+    """A psycopg connection whose context manager does not close it.
+
+    psycopg's own ``with connection`` commits and closes on exit, which is right
+    for a one-shot connection and wrong for a store that answers four queries per
+    request: each one paid a TCP handshake, an auth round trip and a search_path.
+    Autocommit is on, so there is no transaction to manage here; the only thing the
+    context manager has to do is hand the connection back.
+    """
+
+    def __init__(self, connection: Any) -> None:
+        self._connection = connection
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._connection, name)
+
+    def __enter__(self) -> Any:
+        return self._connection
+
+    def __exit__(self, *exc_info: object) -> Literal[False]:
+        return False
+
+
 class PostgresDecisionStore:
     """Two tables in the checkpoint schema, so decisions outlive the container."""
 
@@ -274,12 +297,23 @@ class PostgresDecisionStore:
             raise RuntimeError("SUPPORT_AGENT_DATABASE_URL is empty")
         self._schema = pg_schema()
         self._lock = threading.Lock()
+        self._conn: Any | None = None
         self._ready = False
         # Prove the database answers before anyone depends on it: a store that
         # only fails on first use would make /health claim durable decisions it
         # cannot actually keep.
         probe = self._connect()
         probe.close()
+
+    def _reused(self) -> Any:
+        """The cached connection, opened once and reused, guarded by a lock."""
+        with self._lock:
+            connection = self._conn
+            if connection is not None and not getattr(connection, "closed", False):
+                return _ReusedConnection(connection)
+            connection = self._connect()
+            self._conn = connection
+            return _ReusedConnection(connection)
 
     def _connect(self) -> Any:
         import psycopg
@@ -385,7 +419,7 @@ class PostgresDecisionStore:
             params.append(thread_id)
         query += " ORDER BY ts DESC, id DESC LIMIT %s"
         params.append(max(1, min(int(limit), 1000)))
-        with self._connect() as connection:
+        with self._reused() as connection:
             rows = connection.execute(query, params).fetchall()
         return [row["payload"] for row in rows]
 
@@ -404,7 +438,7 @@ class PostgresDecisionStore:
         return {"thread_id": thread_id, "reason": reason, "by": by, "at": at}
 
     def get_escalation(self, thread_id: str) -> dict[str, Any] | None:
-        with self._connect() as connection:
+        with self._reused() as connection:
             row = connection.execute(
                 f"SELECT thread_id, reason, handled_by, at FROM {ESCALATION_TABLE} WHERE thread_id = %s",
                 (thread_id,),
@@ -412,7 +446,7 @@ class PostgresDecisionStore:
         return _escalation_row(row) if row else None
 
     def all_escalations(self) -> dict[str, dict[str, Any]]:
-        with self._connect() as connection:
+        with self._reused() as connection:
             rows = connection.execute(
                 f"SELECT thread_id, reason, handled_by, at FROM {ESCALATION_TABLE}"
             ).fetchall()
@@ -436,7 +470,7 @@ class PostgresDecisionStore:
         return self.get_case(thread_id) or {"thread_id": thread_id, "updated_at": at, "updated_by": by}
 
     def get_case(self, thread_id: str) -> dict[str, Any] | None:
-        with self._connect() as connection:
+        with self._reused() as connection:
             row = connection.execute(
                 f"SELECT thread_id, assignee, priority, updated_at, updated_by FROM {CASE_TABLE} "
                 "WHERE thread_id = %s",
@@ -445,7 +479,7 @@ class PostgresDecisionStore:
         return _case_row(row) if row else None
 
     def all_cases(self) -> dict[str, dict[str, Any]]:
-        with self._connect() as connection:
+        with self._reused() as connection:
             rows = connection.execute(
                 f"SELECT thread_id, assignee, priority, updated_at, updated_by FROM {CASE_TABLE}"
             ).fetchall()
@@ -481,7 +515,7 @@ class PostgresDecisionStore:
             params.append(thread_id)
         query += " ORDER BY at DESC, id DESC LIMIT %s"
         params.append(max(1, min(int(limit), 1000)))
-        with self._connect() as connection:
+        with self._reused() as connection:
             rows = connection.execute(query, params).fetchall()
         return [_comment_row(row) for row in rows]
 
@@ -515,7 +549,7 @@ class PostgresDecisionStore:
         return self.list_accounts().get(email, {})
 
     def list_accounts(self) -> dict[str, dict[str, Any]]:
-        with self._connect() as connection:
+        with self._reused() as connection:
             rows = connection.execute(
                 f"SELECT email, name, role, password_hash, disabled, updated_at, updated_by "
                 f"FROM {ACCOUNT_TABLE}"
