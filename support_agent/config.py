@@ -27,8 +27,11 @@ except Exception:  # noqa: BLE001 - the package works fine without python-dotenv
 IST = timezone(timedelta(hours=5, minutes=30), "IST")
 
 DEFAULT_MODELS = {
-    "groq": "llama-3.3-70b-versatile",
-    "gemini": "gemini-2.0-flash",
+    # The account's own model list is the reference: llama-3.3-70b-versatile is
+    # not served to this key, openai/gpt-oss-120b is.
+    "groq": "openai/gpt-oss-120b",
+    # gemini-2.0-flash is not served to this key; its model list carries 2.5 and 3.x.
+    "gemini": "gemini-2.5-flash",
     "openai": "gpt-4o-mini",
 }
 
@@ -39,6 +42,11 @@ _KEY_ENV = {
 }
 
 STUB_MODEL = "deterministic-stub"
+
+# The product order for the fallback chain. Gemini first, then Groq, then any
+# OpenAI-compatible endpoint. A provider appears in the chain only if its key is
+# set; which one answers is decided per request by the client in llm.py.
+PROVIDER_ORDER = ("gemini", "groq", "openai")
 
 # A demo gate, not authentication. The console reads this from GET /config and
 # sends it on the routes that mutate state, so a drive-by or cross-site write is
@@ -121,7 +129,7 @@ def llm_settings() -> LLMSettings:
         )
 
     if forced == "auto":
-        for candidate in ("groq", "gemini", "openai"):
+        for candidate in PROVIDER_ORDER:
             if any(os.environ.get(name) for name in _KEY_ENV[candidate]):
                 forced = candidate
                 break
@@ -151,6 +159,39 @@ def llm_settings() -> LLMSettings:
         os.environ.get("GEMINI_BASE_URL") or "https://generativelanguage.googleapis.com/v1beta"
     )
     return LLMSettings(forced, model, api_key, base_url, timeout, gemini_base_url=gemini_base)
+
+
+def llm_chain() -> list[LLMSettings]:
+    """Every provider this deployment can use, in product order.
+
+    ``SUPPORT_AGENT_PROVIDER`` still forces a single provider, because that is
+    how an operator pins one for a test or a demo. Unset (or ``auto``) means the
+    chain is built from whichever keys exist.
+    """
+    forced = (os.environ.get("SUPPORT_AGENT_PROVIDER") or "auto").strip().lower()
+    if forced not in ("auto", ""):
+        return [llm_settings()]
+    chain: list[LLMSettings] = []
+    for provider in PROVIDER_ORDER:
+        if any(os.environ.get(name) for name in _KEY_ENV[provider]):
+            settings = _settings_for(provider)
+            if settings is not None and not settings.is_stub:
+                chain.append(settings)
+    return chain
+
+
+def _settings_for(provider: str) -> LLMSettings | None:
+    """Build settings for one named provider, or None when its key is missing."""
+    api_key = next((os.environ.get(name) for name in _KEY_ENV[provider] if os.environ.get(name)), None)
+    if not api_key:
+        return None
+    timeout = float(os.environ.get("SUPPORT_AGENT_LLM_TIMEOUT") or 20.0)
+    model = os.environ.get("SUPPORT_AGENT_MODEL") or DEFAULT_MODELS[provider]
+    base_url = os.environ.get("OPENAI_BASE_URL") or None
+    if provider == "openai" and not base_url:
+        base_url = "https://api.openai.com/v1"
+    gemini_base = os.environ.get("GEMINI_BASE_URL") or "https://generativelanguage.googleapis.com/v1beta"
+    return LLMSettings(provider, model, api_key, base_url, timeout, gemini_base_url=gemini_base)
 
 
 def build_commit() -> str | None:
@@ -194,10 +235,13 @@ def rate_limit_writes_per_minute() -> int:
 
 def settings_summary() -> dict[str, Any]:
     settings = llm_settings()
+    chain = llm_chain()
     return {
         "provider": settings.provider,
         "model": settings.model,
-        "llm_enabled": not settings.is_stub,
+        "provider_chain": [s.provider for s in chain],
+        "llm_providers": [{"provider": s.provider, "model": s.model} for s in chain],
+        "llm_enabled": bool(chain),
         "reason": settings.reason,
         "data_dir": str(data_dir()),
         "state_dir": str(state_dir()),

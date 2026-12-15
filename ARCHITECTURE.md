@@ -19,6 +19,18 @@ browser -> Vercel (static console) -> /api/* rewrite -> Render (FastAPI)
 | Audit log | container disk, `var/audit.jsonl` | append-only rows: approvals, refusals, escalations |
 | Escalation store | container disk, `var/escalations.json` | which stuck approvals were handed to a person, by whom, and why |
 
+## Provider chain
+
+`support_agent/config.py` builds the chain (`llm_chain()`): Gemini, then Groq,
+then any OpenAI-compatible endpoint, including only providers whose key is set.
+`SUPPORT_AGENT_PROVIDER` still pins one provider for a test or a demo.
+
+`support_agent/llm.py` walks the chain per request and records every attempt.
+Provider-owned failures fall through; a 4xx of ours stops the chain. A failed
+provider is skipped for a 120-second cooldown. `describe()` returns the active
+provider, the model and the full chain with health and last error, which
+`/health` publishes, so a ticket answered by the rule path says so.
+
 ## Shared dependencies, and what they cost
 
 **The Supabase project is shared with ProdIntel.** This service writes its

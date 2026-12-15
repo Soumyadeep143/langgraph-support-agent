@@ -149,7 +149,9 @@ Ten nodes, six conditional edges. The dotted-line edges into `draft_response` ar
 - **Memory that survives a restart.** A SQLite checkpointer keyed by `thread_id` keeps messages, the resolved order and the pending action. Turn two of `"Where is my order ORD-1004?"` then `"Can I get a refund for it?"` resolves "it" to ORD-1004.
 - **It refuses to guess.** An ambiguous order on a multi-order account gets a question, not a refund of the latest order. A damaged item with no knowledge-base answer escalates instead of inventing steps.
 - **Two interfaces, one graph.** FastAPI (`POST /tickets`, `POST /tickets/{id}/approval`) and a CLI (`ticket`, `approve`, `chat`, `history`, `tools`, `serve`).
-- **No key required.** With no provider key it runs a deterministic rule classifier and templated replies that cite articles. With `GROQ_API_KEY`, `GEMINI_API_KEY` or `OPENAI_API_KEY` it uses that provider on a free tier, and a failed call degrades to the stub instead of breaking a ticket.
+- **No key required.** With no provider key it runs a deterministic rule classifier and templated replies that cite articles.
+- **Providers are a chain, not a constant.** With keys set, the client tries Gemini, then Groq, then any OpenAI-compatible endpoint. A provider-owned failure (401, 403, 429, 5xx, timeout, transport error) falls through to the next one and is recorded; a malformed request of ours is not retried elsewhere. A provider that failed sits at the back of the chain for a 120-second cooldown.
+- **The chain is visible.** `GET /health` reports `provider`, `model`, `provider_chain` and `llm_providers`; when every provider fails it reports the rule path as the reason and carries each provider's error, so a degraded ticket is never silently presented as an LLM answer.
 - **Structured logs with request ids.** One JSON object per line, `X-Request-ID` in and out, so an HTTP request and the graph turn it triggered share one id. The customer's message text is never logged.
 
 ## Quickstart
