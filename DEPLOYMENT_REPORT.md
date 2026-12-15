@@ -265,3 +265,15 @@ PROVE PASSED: every planted key was reported by pattern name
 Every pattern must match its own planted key or the proof fails, which is the check
 for a pattern too narrow to see a real key: the OpenAI shape here is `sk-proj-...`,
 with hyphens, because a pattern that refused them would miss every current key.
+
+## Provider chain, 15 December 2026
+
+The LLM path runs through the chain in `support_agent/config.py` and
+`support_agent/llm.py`: Gemini, then Groq, built from whichever keys are set.
+`/health` reports `provider`, `model`, `provider_chain` and `llm_providers`, and
+carries each provider's last error once one has failed.
+
+A fallback drill on this deployment points `GEMINI_BASE_URL` at an unreachable
+host, which is a provider-owned failure the chain must survive: a ticket then has
+to be handled with Groq answering, and `/health` has to name Groq with Gemini's
+error recorded. The variable is put back to Google's endpoint afterwards.
